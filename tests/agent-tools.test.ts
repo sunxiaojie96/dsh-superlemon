@@ -1,0 +1,453 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { exists } from '../src/host/file-base/core.ts'
+import { MEMORY_TOOLS } from '../src/host/agent/tools.ts'
+import { OPEN_LOOP_TOOLS } from '../src/host/agent/open-loops-tools.ts'
+import { MEMORY_POLICY, MEMORY_READ_POLICY, memoryPolicyForAgent, memoryPolicyForMode } from '../src/host/agent/prompt.ts'
+import { WORKER_MEMORY_READ_POLICY } from '../src/host/prompts.ts'
+import { findMemoryRoot, hasMemorySync } from '../src/host/agent/workspace.ts'
+import type { DshToolDefinition, DshToolRunContext } from '../src/host/agent/contracts.ts'
+import { markLemonWorker } from '../src/host/worker/marker.ts'
+
+async function tempProject(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-superlemon-agent-'))
+  await mkdir(join(root, '.lemon', 'memory'), { recursive: true })
+  return root
+}
+
+function tool(name: string): DshToolDefinition {
+  const found = MEMORY_TOOLS.find((item) => item.name === name)
+  assert.ok(found, `缺少工具 ${name}`)
+  return found
+}
+
+function context(project: string): DshToolRunContext {
+  return {
+    agent: { session: { header: { cwd: project } } },
+    signal: new AbortController().signal,
+  }
+}
+
+test('agent workspace 能从子目录向上找到记忆库', async () => {
+  const project = await tempProject()
+  try {
+    const nested = join(project, 'src', 'deep')
+    await mkdir(nested, { recursive: true })
+    assert.equal(await findMemoryRoot(nested), join(project, '.lemon', 'memory'))
+    assert.equal(hasMemorySync(nested), true)
+    assert.match(MEMORY_POLICY, /记忆库与自动化能力/)
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('agent 工具能记录、搜索、创建、读取和修改记忆', async () => {
+  const project = await tempProject()
+  const exec = context(project)
+  try {
+    const recorded = String(
+      await tool('lemon_memory_record').execute(
+        { title: '测试记录', body: '走通记录链路。', date: '2026-01-02', at: '09:30' },
+        exec,
+      ),
+    )
+    assert.match(recorded, /已记录到 2026-01-02 09:30/)
+    assert.equal(
+      await exists(join(project, '.lemon', 'memory', 'records', '202601', '2026-01-02.md')),
+      true,
+    )
+
+    const foundRecord = String(
+      await tool('lemon_memory_search').execute(
+        { module: 'records', query: '测试记录' },
+        exec,
+      ),
+    )
+    assert.match(foundRecord, /2026-01-02/)
+
+    const multiRecord = String(
+      await tool('lemon_memory_search').execute(
+        { module: 'records', query: '测试记录,链路' },
+        exec,
+      ),
+    )
+    assert.match(multiRecord, /2026-01-02/)
+
+    const createdKnowledge = String(
+      await tool('lemon_memory_create').execute(
+        {
+          module: 'knowledge',
+          title: '测试知识',
+          tags: ['测试', '知识'],
+          sources: ['records/202601/2026-01-02.md'],
+          sections: [
+            { name: '概览', text: '这是一条测试知识，仅用于测试。' },
+            { name: '机制和事实', text: '这是一条测试知识。' },
+            { name: '适用条件', text: '测试环境。' },
+            { name: '局限性', text: '仅用于测试。' },
+            { name: '依据来源', text: '- records/202601/2026-01-02.md' },
+          ],
+        },
+        exec,
+      ),
+    )
+    assert.match(createdKnowledge, /\[K1\]/)
+
+    const multiKnowledge = String(
+      await tool('lemon_memory_search').execute(
+        { module: 'knowledge', query: '测试,知识' },
+        exec,
+      ),
+    )
+    assert.match(multiKnowledge, /\[K1\]/)
+
+    const detail = String(await tool('lemon_memory_get').execute({ id: 'K1' }, exec))
+    assert.match(detail, /## 机制和事实/)
+    const version = /version: (\S+)/.exec(detail)?.[1]
+    assert.ok(version, '详情里应该有 version')
+
+    const updated = String(
+      await tool('lemon_memory_update').execute(
+        {
+          id: 'K1',
+          version,
+          title: '测试知识（改）',
+          changeNote: '测试修改',
+          sections: [{ name: '局限性', text: '仅用于测试，已更新。' }],
+        },
+        exec,
+      ),
+    )
+    assert.match(updated, /测试知识（改）/)
+    assert.match(updated, /新 version/)
+
+    const createdExperience = String(
+      await tool('lemon_memory_create').execute(
+        {
+          module: 'experience',
+          title: '测试经验',
+          tags: ['测试', '经验'],
+          sources: ['records/202601/2026-01-02.md'],
+          sections: [
+            { name: '概览', text: '改动前先写测试，仅用于有明确输入输出的场景。' },
+            { name: '经验', text: '先写测试再改实现。' },
+            { name: '适用范围', text: '有明确输入输出的改动。' },
+            { name: '限制', text: '探索性任务不适用。' },
+          ],
+        },
+        exec,
+      ),
+    )
+    assert.match(createdExperience, /\[E1\]/)
+    const experienceDetail = String(await tool('lemon_memory_get').execute({ id: 'E1' }, exec))
+    assert.match(experienceDetail, /## 经验/)
+    assert.match(experienceDetail, /status: active/)
+
+    const createdUser = String(
+      await tool('lemon_memory_create').execute(
+        {
+          module: 'user',
+          kind: 'rule',
+          dimension: 'preferences',
+          title: '测试规则',
+          tags: ['测试', '规则'],
+          sources: ['records/202601/2026-01-02.md'],
+          sections: [
+            { name: '规则', text: '测试时先对齐方案。' },
+            { name: '来源', text: '- records/202601/2026-01-02.md' },
+          ],
+        },
+        exec,
+      ),
+    )
+    assert.match(createdUser, /\[U1\]/)
+    const multiUser = String(
+      await tool('lemon_memory_search').execute(
+        { module: 'user', query: '规则 测试' },
+        exec,
+      ),
+    )
+    assert.match(multiUser, /\[U1\]/)
+    const userDetail = String(await tool('lemon_memory_get').execute({ id: 'U1' }, exec))
+    assert.match(userDetail, /kind: rule/)
+    assert.match(userDetail, /dimension: preferences/)
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('agent 工具跨模块搜索、正文匹配与 records 日期前缀', async () => {
+  const project = await tempProject()
+  const exec = context(project)
+  try {
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'knowledge',
+        title: '跨模块知识',
+        tags: ['检索', '测试'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '概览', text: '用于跨模块搜索测试。' },
+          { name: '机制和事实', text: '正文里有独特词蓝鲸。' },
+          { name: '适用条件', text: '测试环境。' },
+          { name: '局限性', text: '仅测试。' },
+          { name: '依据来源', text: '- records/202601/2026-01-02.md' },
+        ],
+      },
+      exec,
+    )
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'experience',
+        title: '跨模块经验',
+        tags: ['检索', '测试'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '概览', text: '用于跨模块搜索测试。' },
+          { name: '经验', text: '正文里有独特词蓝鲸。' },
+          { name: '适用范围', text: '测试环境。' },
+          { name: '限制', text: '仅测试。' },
+        ],
+      },
+      exec,
+    )
+    await tool('lemon_memory_record').execute(
+      { title: '第一天', body: '记录正文一。', date: '2026-01-02', at: '09:00' },
+      exec,
+    )
+    await tool('lemon_memory_record').execute(
+      { title: '第二天', body: '记录正文二。', date: '2026-01-03', at: '09:00' },
+      exec,
+    )
+
+    const cross = String(
+      await tool('lemon_memory_search').execute({ query: '蓝鲸' }, exec),
+    )
+    assert.match(cross, /\[K1\]/)
+    assert.match(cross, /\[E1\]/)
+    assert.match(cross, /knowledge/)
+    assert.match(cross, /K=知识/)
+    assert.match(cross, /lemon_memory_get/)
+
+    const andMiss = String(
+      await tool('lemon_memory_search').execute({ query: '蓝鲸 量子' }, exec),
+    )
+    assert.match(andMiss, /找到 0 条/)
+
+    const onlyKnowledge = String(
+      await tool('lemon_memory_search').execute({ module: 'knowledge', query: '蓝鲸' }, exec),
+    )
+    assert.match(onlyKnowledge, /\[K1\]/)
+    assert.doesNotMatch(onlyKnowledge, /\[E1\]/)
+
+    const january = String(
+      await tool('lemon_memory_search').execute(
+        { module: 'records', query: '记录', status: '2026-01' },
+        exec,
+      ),
+    )
+    assert.match(january, /2026-01-02/)
+    assert.match(january, /2026-01-03/)
+
+    await assert.rejects(
+      tool('lemon_memory_search').execute({}, exec),
+      /INVALID_ARGUMENT: query/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_search').execute({ module: 'nope', query: '蓝鲸' }, exec),
+      /INVALID_ARGUMENT/,
+    )
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('agent 工具能废弃和删除知识与经验', async () => {
+  const project = await tempProject()
+  const exec = context(project)
+  try {
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'knowledge',
+        title: '待废弃知识',
+        tags: ['测试', '知识'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '概览', text: '待废弃知识。' },
+          { name: '机制和事实', text: '待废弃知识。' },
+          { name: '适用条件', text: '测试。' },
+          { name: '局限性', text: '测试。' },
+          { name: '依据来源', text: '- 测试。' },
+        ],
+      },
+      exec,
+    )
+    const k1 = String(await tool('lemon_memory_get').execute({ id: 'K1' }, exec))
+    const k1Version = /version: (\S+)/.exec(k1)?.[1]
+    assert.ok(k1Version)
+    const expired = String(
+      await tool('lemon_memory_expire').execute(
+        { id: 'K1', version: k1Version, reason: '接口下线' },
+        exec,
+      ),
+    )
+    assert.match(expired, /已废弃 \[K1\]/)
+    const k1After = String(await tool('lemon_memory_get').execute({ id: 'K1' }, exec))
+    assert.match(k1After, /status: expired/)
+    assert.match(k1After, /移入 Expired，原因：接口下线/)
+
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'experience',
+        title: '待删除经验',
+        tags: ['测试', '经验'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '概览', text: '待删除经验。' },
+          { name: '经验', text: '待删除经验。' },
+          { name: '适用范围', text: '测试。' },
+          { name: '限制', text: '测试。' },
+        ],
+      },
+      exec,
+    )
+    const e1 = String(await tool('lemon_memory_get').execute({ id: 'E1' }, exec))
+    const e1Version = /version: (\S+)/.exec(e1)?.[1]
+    assert.ok(e1Version)
+    const removed = String(
+      await tool('lemon_memory_remove').execute({ id: 'E1', version: e1Version }, exec),
+    )
+    assert.match(removed, /已删除 \[E1\]/)
+    await assert.rejects(tool('lemon_memory_get').execute({ id: 'E1' }, exec))
+
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'user',
+        kind: 'fact',
+        dimension: 'capabilities',
+        title: '待删除用户认知',
+        tags: ['测试', '用户'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '说明', text: '待删除用户认知。' },
+          { name: '来源', text: '- 测试。' },
+        ],
+      },
+      exec,
+    )
+    const u1 = String(await tool('lemon_memory_get').execute({ id: 'U1' }, exec))
+    const u1Version = /version: (\S+)/.exec(u1)?.[1]
+    assert.ok(u1Version)
+    const uExpired = String(
+      await tool('lemon_memory_expire').execute(
+        { id: 'U1', version: u1Version, reason: '用户情况已变化' },
+        exec,
+      ),
+    )
+    assert.match(uExpired, /已废弃 \[U1\]/)
+    const uExpiredVersion = /新 version ([0-9a-f]+)/.exec(uExpired)?.[1]
+    assert.ok(uExpiredVersion)
+    const uRemoved = String(
+      await tool('lemon_memory_remove').execute(
+        { id: 'U1', version: uExpiredVersion },
+        exec,
+      ),
+    )
+    assert.match(uRemoved, /已删除 \[U1\]/)
+    await assert.rejects(tool('lemon_memory_get').execute({ id: 'U1' }, exec))
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('agent 工具对非法 id 和缺失记忆库给出明确错误', async () => {
+  const project = await tempProject()
+  try {
+    await assert.rejects(
+      tool('lemon_memory_get').execute({ id: 'X1' }, context(project)),
+      /INVALID_ARGUMENT/,
+    )
+
+    const empty = await mkdtemp(join(tmpdir(), 'dsh-superlemon-empty-'))
+    try {
+      await assert.rejects(
+        tool('lemon_memory_search').execute({ module: 'knowledge' }, context(empty)),
+        /MEMORY_NOT_FOUND/,
+      )
+    } finally {
+      await rm(empty, { recursive: true, force: true })
+    }
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('Worker memory off 时全局记忆提示词返回空', () => {
+  const workerAgent = {}
+  markLemonWorker(workerAgent, 'digest', 'off')
+  assert.equal(memoryPolicyForAgent(workerAgent, 'full'), '')
+  assert.equal(memoryPolicyForAgent({}, 'full'), MEMORY_POLICY)
+})
+
+
+test('全局 memory read 使用只读文案，不出现写操作与 Worker/Job', () => {
+  const policy = memoryPolicyForMode('read')
+  assert.equal(policy, MEMORY_READ_POLICY)
+  assert.match(policy, /只读记忆库/)
+  assert.match(policy, /不能新增、修改、删除或废弃任何条目/)
+  assert.doesNotMatch(policy, /Worker、Job/)
+  assert.doesNotMatch(policy, /主动记入事件流/)
+  assert.doesNotMatch(policy, /lemon_work_worker_report/)
+  assert.equal(memoryPolicyForMode('full'), MEMORY_POLICY)
+})
+
+test('三份记忆提示词按权限场景分别给出检索与写入指引', () => {
+  assert.match(MEMORY_POLICY, /开始实质性任务、做决定、修改代码或创建自动化任务前，必须先检索记忆/)
+  assert.match(MEMORY_POLICY, /记忆维护：/)
+  assert.match(MEMORY_POLICY, /长期记忆以「主题」为条目单位/)
+  assert.match(MEMORY_POLICY, /不要每发现一个知识点就新建一条/)
+  assert.match(MEMORY_READ_POLICY, /开始实质性任务、回答问题或做决定前，先检索记忆/)
+  assert.match(MEMORY_READ_POLICY, /只读权限下不改写/)
+  assert.match(WORKER_MEMORY_READ_POLICY, /本次运行使用只读记忆权限/)
+  assert.match(WORKER_MEMORY_READ_POLICY, /只在记忆确实有助于当前判断时查/)
+  assert.match(WORKER_MEMORY_READ_POLICY, /和当前代码、最新事实或任务要求冲突时，以当前可核实的证据为准/)
+  assert.doesNotMatch(WORKER_MEMORY_READ_POLICY, /开始执行前先检索背景/)
+  assert.doesNotMatch(MEMORY_READ_POLICY, /记忆维护：/)
+  assert.doesNotMatch(WORKER_MEMORY_READ_POLICY, /记忆维护：/)
+})
+
+test('工具描述只说明自身作用和参数，搜索机制用陈述句描述', () => {
+  const search = tool('lemon_memory_search')
+  assert.match(search.description, /搜索机制为 AND/)
+  assert.match(search.description, /关键词越多筛选越严/)
+  assert.doesNotMatch(search.description, /lemon_memory_get|全部命中|要求/)
+  assert.doesNotMatch(tool('lemon_memory_get').description, /lemon_memory_search|必须先用/)
+
+  assert.match(tool('lemon_memory_create').description, /概览（必填）/)
+  assert.match(tool('lemon_memory_create').description, /机制和事实（必填）/)
+  assert.match(tool('lemon_memory_create').description, /一个条目对应一个可复用主题/)
+  assert.match(tool('lemon_memory_update').description, /可改的小节：/)
+  assert.match(tool('lemon_memory_update').description, /同主题的新事实、补充条件、反例或修正优先归并进已有条目/)
+  assert.match(tool('lemon_memory_record').description, /记什么：/)
+  assert.match(tool('lemon_memory_record').description, /日记录是后续按主题归纳长期记忆的原始素材/)
+  assert.match(tool('lemon_memory_expire').description, /supersededBy/)
+  assert.match(
+    OPEN_LOOP_TOOLS.find((item) => item.name === 'lemon_open_loops_create')?.description ?? '',
+    /正文小节写“现在”的快照/,
+  )
+  assert.match(
+    OPEN_LOOP_TOOLS.find((item) => item.name === 'lemon_open_loops_update')?.description ?? '',
+    /不改变组/,
+  )
+  for (const item of [...MEMORY_TOOLS, ...OPEN_LOOP_TOOLS]) {
+    assert.doesNotMatch(item.description, /lemon_[a-z_]+/, `${item.name} 描述不应提及其他工具`)
+    const properties = (item.parameters as { properties?: Record<string, { description?: string }> }).properties ?? {}
+    for (const property of Object.values(properties)) {
+      assert.doesNotMatch(property.description ?? '', /lemon_[a-z_]+/, `${item.name} 参数描述不应提及其他工具`)
+    }
+  }
+})

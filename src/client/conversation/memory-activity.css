@@ -1,0 +1,244 @@
+/**
+ * Memory activity card in the conversation turn tail.
+ * A compact card with inline entries; action labels come first, then a
+ * type icon and one integrated text label, all on a single 18px baseline.
+ */
+
+.dma-card {
+  --dma-accent: var(--dsw-alias-state-business-primary, #7c6cf5);
+  --dma-line: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  --dma-secondary: var(--dsw-alias-label-secondary, rgba(127, 127, 127, 0.9));
+  --dma-muted: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.72));
+  --dma-danger: var(--dsw-alias-state-error-primary, #c94f4f);
+
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--dma-line);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dma-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px 5px 9px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  appearance: none;
+  cursor: pointer;
+}
+
+.dma-head:focus-visible {
+  outline: 2px solid var(--dma-accent);
+  outline-offset: -2px;
+}
+
+.dma-head:hover .dma-chevron {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dma-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--dma-accent);
+}
+
+.dma-title {
+  flex: none;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 18px;
+}
+
+.dma-counts {
+  display: inline-flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: inherit;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dma-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.dma-count svg {
+  flex: none;
+}
+
+.dma-count.is-view {
+  color: var(--dma-secondary);
+}
+
+.dma-count.is-update {
+  color: var(--dma-accent);
+}
+
+.dma-chevron {
+  display: block;
+  flex: none;
+  color: var(--dma-muted);
+  transition: transform 140ms ease, color 120ms ease;
+}
+
+.dma-chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.dma-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 10px 8px;
+  border-top: 1px solid var(--dma-line);
+}
+
+.dma-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dma-group-label {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--dma-muted);
+  white-space: nowrap;
+}
+
+.dma-group-count {
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.dma-items {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.dma-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dma-secondary);
+  font: inherit;
+  font-size: inherit;
+  line-height: 18px;
+  text-align: left;
+}
+
+button.dma-item {
+  color: var(--dma-accent);
+  cursor: pointer;
+}
+
+button.dma-item:focus-visible {
+  outline: 2px solid var(--dma-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.dma-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 18px;
+  color: inherit;
+}
+
+.dma-action svg {
+  display: block;
+}
+
+.dma-item-text {
+  min-width: 0;
+  max-width: min(340px, 44vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 18px;
+}
+
+button.dma-item .dma-item-text {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+
+button.dma-item:hover .dma-item-text {
+  text-decoration-color: currentColor;
+}
+
+.dma-badges {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  line-height: 18px;
+}
+
+.dma-badge {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.dma-badge.is-muted {
+  color: var(--dma-muted);
+}
+
+.dma-badge.is-deleted {
+  color: var(--dma-danger);
+}

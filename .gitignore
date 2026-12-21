@@ -1,0 +1,10 @@
+node_modules/
+.npm-cache/
+.test-dist/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+.DS_Store
+.vscode/
+.idea/

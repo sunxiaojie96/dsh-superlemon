@@ -1,0 +1,153 @@
+/* 时间轴 / 关系运行图共用的悬浮信息框。 */
+
+.dmp-tip {
+  /* 弹窗里的路径、名字要能复制。 */
+  -webkit-user-select: text;
+  user-select: text;
+  position: fixed;
+  z-index: 90;
+  padding: 10px;
+  border: 1px solid var(--dmp-line-strong);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1));
+  box-shadow: 0 12px 30px rgb(0 0 0 / 36%);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  pointer-events: auto;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+
+
+.dmp-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+
+.dmp-tip-head strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dmp-tip-kind {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 14%, transparent);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+
+
+.dmp-tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.dmp-tip-row > span:first-child {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  opacity: 0.85;
+}
+
+.dmp-tip-row > span:last-child {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+.dmp-tip-note {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dmp-tip-note > span:first-child {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  opacity: 0.85;
+}
+
+.dmp-tip-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-state-error-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dmp-tip-problem > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.dmp-tip-problem > span {
+  min-width: 0;
+}
+
+.dmp-tip-problem svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.dmp-tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.dmp-tip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dmp-tip-action:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent);
+}
+
+.dmp-tip-run {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.dmp-tip-run-time {
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.dmp-tip-run-meta {
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  opacity: 0.9;
+  text-align: right;
+}

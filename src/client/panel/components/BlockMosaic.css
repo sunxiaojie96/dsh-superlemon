@@ -1,0 +1,124 @@
+/**
+ * 通用方格底纹的样式。
+ *
+ * 宿主卡片加 `dmp-mosaic-host`，悬停时格子自动继续呼吸；
+ * 运行中的卡片则通过 <BlockMosaic active> 直接激活。
+ */
+
+.dmp-mosaic {
+  position: absolute;
+  z-index: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 8px);
+  grid-auto-rows: 8px;
+  column-gap: 5px;
+  row-gap: 5px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.92;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 15%, transparent 70%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 15%, transparent 70%);
+  transition: opacity 300ms var(--ds-ease-in-out, ease);
+}
+
+/* 工牌：顶部一条横带，和原来的底纹对位 */
+.dmp-mosaic.is-worker {
+  top: 10px;
+  right: 12px;
+  left: 12px;
+  height: 125px;
+}
+
+/* 小卡片：只占上半张卡，四周留边，向下淡出；下半张卡保持透明 */
+.dmp-mosaic.is-compact {
+  inset: 6px 6px 50%;
+  opacity: 0.9;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 100%);
+}
+
+/* 面板标题区：铺满整个 header，向下淡出，压在标题信息后面 */
+.dmp-mosaic.is-header {
+  inset: 0;
+  opacity: 0.65;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 100%);
+}
+
+/* 虚化：小卡片上柔和格子边缘，避免细碎方块压过文字 */
+.dmp-mosaic.is-blur {
+  filter: blur(1px);
+}
+
+/* 悬停 / 运行中：整层轻微提亮，只动亮度、不动相位，所以不会闪 */
+.dmp-mosaic-host:hover .dmp-mosaic,
+.dmp-mosaic.is-active {
+  opacity: 1;
+}
+
+.dmp-mosaic-cell {
+  background: var(--dmp-mosaic-cell, color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent));
+  /* 动画未运行时（reduced-motion）用这个固定深浅，保证静态仍有层次 */
+  opacity: calc(var(--o, 0.67) * 0.6);
+  animation: dmp-mosaic-breathe var(--t, 3.2s) ease-in-out infinite;
+  animation-delay: var(--d, 0ms);
+  /* 默认暂停：保留负延迟对应的相位，这一帧就是静态底纹 */
+  animation-play-state: paused;
+}
+
+/* 悬停或运行中，格子才继续呼吸；移出时暂停在最后一帧，避免跳变 */
+.dmp-mosaic-host:hover .dmp-mosaic-cell,
+.dmp-mosaic.is-active .dmp-mosaic-cell {
+  animation-play-state: running;
+}
+
+/* 小方块跟随卡片状态取色：运行蓝 / 成功绿 / 待确认橙 / 异常红 / 停用灰。
+   最亮格子的实际浓度 = 这里的百分比 × 整层 opacity，所以想让峰值更深就加百分比。 */
+.dmp-mosaic.is-tone-running {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, transparent);
+}
+
+.dmp-mosaic.is-tone-ok {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dsw-alias-state-success-primary) 34%, transparent);
+}
+
+.dmp-mosaic.is-tone-warn {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dmp-warning) 35%, transparent);
+}
+
+.dmp-mosaic.is-tone-fail {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dmp-danger) 30%, transparent);
+}
+
+.dmp-mosaic.is-tone-muted,
+.dmp-mosaic.is-tone-idle {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dsw-alias-label-tertiary) 27%, transparent);
+}
+
+/* 面板标题的装饰色：跟宿主的品牌蓝走，比状态色更淡 */
+.dmp-mosaic.is-tone-brand {
+  --dmp-mosaic-cell: color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+}
+
+/* 每格按自己的周期在低/高透明度之间呼吸；相位和深浅权重由 BlockMosaic 写进 --d/--t/--o。
+   低点保留 0.3 系数，暗格子仍有痕迹；高点直接取权重，亮格子最突出。 */
+@keyframes dmp-mosaic-breathe {
+  0%,
+  100% {
+    opacity: calc(var(--o, 0.67) * 0.3);
+  }
+  50% {
+    opacity: var(--o, 0.67);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 减少动态：格子不再呼吸，停在固定深浅上；底纹本身仍是深浅不一的静态纹理 */
+  .dmp-mosaic-cell {
+    animation: none;
+  }
+
+  .dmp-mosaic {
+    transition: none;
+  }
+}

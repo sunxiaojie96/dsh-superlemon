@@ -1,0 +1,1192 @@
+/* 调度时间轴：单画布、无分栏；前缀 dmp-sch- 避免与其他模块冲突。 */
+
+.dmp-sch {
+  /* 拖拽 / 框选泳道时别让浏览器选中文字。 */
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.dmp-sch-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dmp-sch-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dmp-sch-heading > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dmp-sch-heading-title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dmp-sch-range {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dmp-sch-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.dmp-sch-now-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dmp-sch-now-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent);
+}
+
+.dmp-sch-zoom {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  overflow: hidden;
+  border: 1px solid var(--dmp-line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.5%, transparent);
+}
+
+.dmp-sch-zoombtn {
+  display: grid;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  place-items: center;
+}
+
+.dmp-sch-zoombtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dmp-sch-zoombtn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.dmp-sch-span {
+  min-width: 38px;
+  padding: 0 5px;
+  border-right: 1px solid var(--dmp-line);
+  border-left: 1px solid var(--dmp-line);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.dmp-sch-now-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--dmp-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dmp-sch-now-btn:hover {
+  border-color: var(--dmp-line-strong);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dmp-sch-alert {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--dmp-warning) 30%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dmp-warning) 7%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dmp-sch-alert svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dmp-warning);
+}
+
+.dmp-sch-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.dmp-sch-state p {
+  margin: 0;
+}
+
+.dmp-sch-state-title {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.dmp-sch-state-hint {
+  max-width: 380px;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.dmp-sch-spin {
+  animation: dmp-sch-spin 0.9s linear infinite;
+}
+
+@keyframes dmp-sch-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 画布占满剩余高度；内容再多也只让内部滚动，不把面板撑出空白。 */
+.dmp-sch-board {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--dmp-line);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.dmp-sch-scroll {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.dmp-sch-axis {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  height: 52px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-bottom: 1px solid var(--dmp-line);
+  background: var(--dsw-alias-bg-base);
+}
+
+.dmp-sch-axis-inner {
+  position: relative;
+  height: 52px;
+}
+
+.dmp-sch-days {
+  position: relative;
+  height: 26px;
+}
+
+.dmp-sch-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid transparent;
+}
+
+.dmp-sch-day.is-new {
+  border-left-color: var(--dmp-line-strong);
+}
+
+.dmp-sch-day-label {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dmp-sch-weekday {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.dmp-sch-hours {
+  position: relative;
+  height: 26px;
+}
+
+.dmp-sch-hour {
+  position: absolute;
+  bottom: 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.dmp-sch-axis-now {
+  position: absolute;
+  bottom: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary);
+  transform: translateX(-50%);
+}
+
+.dmp-sch-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.dmp-sch-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.dmp-sch-gridlines {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.dmp-sch-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--dmp-line);
+  opacity: 0.3;
+}
+
+.dmp-sch-gridline.is-day {
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 34%, transparent);
+  opacity: 1;
+}
+
+.dmp-sch-nowline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 2px;
+  background: var(--dsw-alias-state-success-primary);
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+.dmp-sch-cards {
+  position: relative;
+  z-index: 3;
+  flex: none;
+}
+.dmp-sch-runs {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 6;
+  height: auto;
+  pointer-events: none;
+}
+
+/* 运行卡就是时间轴上的一段：左端钉在开始时间，右端跟着 now 走。 */
+.dmp-sch-runcard {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, var(--dsw-alias-bg-base));
+  /* 顶层是慢慢扫过的sheen，底层是固定的品牌渐变。 */
+  background-image:
+    linear-gradient(
+      100deg,
+      transparent 26%,
+      color-mix(in srgb, #fff 15%, transparent) 44%,
+      transparent 62%
+    ),
+    linear-gradient(
+      96deg,
+      color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-bg-base)) 0%,
+      color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, var(--dsw-alias-bg-base)) 58%,
+      color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, var(--dsw-alias-bg-base)) 100%
+    );
+  background-size: 260% 100%, 100% 100%;
+  background-position: 260% 0, 0 0;
+  animation: dmp-sch-runcard-flow 3.6s linear infinite;
+  box-shadow:
+    0 6px 16px -6px color-mix(in srgb, var(--dsw-alias-state-business-primary) 66%, transparent),
+    0 1px 2px color-mix(in srgb, #000 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  cursor: default;
+  pointer-events: auto;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.dmp-sch-runcard:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 80%, transparent);
+  box-shadow:
+    0 8px 20px -6px color-mix(in srgb, var(--dsw-alias-state-business-primary) 76%, transparent),
+    0 1px 2px color-mix(in srgb, #000 30%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent);
+}
+
+.dmp-sch-runcard-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.dmp-sch-runcard .dmp-sch-avatar {
+  width: 16px;
+  height: 16px;
+}
+
+.dmp-sch-runcard .dmp-sch-avatar svg {
+  width: 8px;
+  height: 8px;
+}
+
+.dmp-sch-runcard-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes dmp-sch-runcard-flow {
+  from {
+    background-position: 260% 0, 0 0;
+  }
+
+  to {
+    background-position: -60% 0, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dmp-sch-runcard {
+    animation: none;
+    background-position: 0 0, 0 0;
+  }
+}
+
+.dmp-sch-points {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.dmp-sch-point {
+  position: absolute;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+  pointer-events: auto;
+  place-items: center;
+  transform: translate(-50%, -50%);
+}
+
+.dmp-sch-point > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 56%, transparent);
+}
+
+.dmp-sch-point:hover > span {
+  width: 7px;
+  height: 7px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.dmp-sch-point.is-past > span {
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 45%, transparent);
+}
+
+.dmp-sch-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.dmp-sch-stem {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+  pointer-events: none;
+}
+
+.dmp-sch-stem::before {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  content: "";
+}
+
+.dmp-sch-detail,
+.dmp-sch-marker-avatar,
+.dmp-sch-marker-dot {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.dmp-sch-detail {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--dmp-line-strong);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, var(--dsw-alias-bg-base));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 22%);
+  box-sizing: border-box;
+  cursor: default;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.dmp-sch-detail:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, var(--dmp-line-strong));
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 5px 14px rgb(0 0 0 / 28%);
+}
+
+.dmp-sch-detail.is-running {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 11%, var(--dsw-alias-bg-layer-1));
+}
+
+.dmp-sch-detail.is-warn {
+  border-color: color-mix(in srgb, var(--dmp-warning) 36%, var(--dmp-line-strong));
+}
+
+.dmp-sch-detail-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.dmp-sch-detail-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dmp-sch-detail-time {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.dmp-sch-marker-avatar {
+  display: grid;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-secondary) 22%, transparent);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 20%);
+  cursor: default;
+  place-items: center;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.dmp-sch-marker-avatar:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+}
+
+.dmp-sch-marker-avatar.is-running {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 60%, transparent);
+}
+
+.dmp-sch-marker-avatar.is-warn {
+  border-color: color-mix(in srgb, var(--dmp-warning) 48%, transparent);
+}
+
+.dmp-sch-marker-avatar .dmp-sch-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.dmp-sch-marker-avatar .dmp-sch-avatar img {
+  border-radius: 50%;
+}
+
+.dmp-sch-marker-avatar .dmp-sch-avatar svg {
+  width: 13px;
+  height: 13px;
+}
+
+.dmp-sch-marker-dot {
+  display: grid;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+  place-items: center;
+}
+
+.dmp-sch-marker-dot > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);
+}
+
+.dmp-sch-marker-dot.is-warn > span {
+  background: var(--dmp-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dmp-warning) 13%, transparent);
+}
+
+.dmp-sch-live {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dmp-sch-pulse 1.6s ease-in-out infinite;
+}
+
+
+/* 一个卡片就是一次“下一次执行”；没有泳道标题、没有左边栏。 */
+.dmp-sch-card {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid var(--dmp-line-strong);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, var(--dsw-alias-bg-base));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  box-sizing: border-box;
+  cursor: default;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.dmp-sch-card:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, var(--dmp-line-strong));
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 24%);
+}
+
+.dmp-sch-card.is-running {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, var(--dsw-alias-bg-layer-1));
+}
+
+.dmp-sch-card.is-warn {
+  border-color: color-mix(in srgb, var(--dmp-warning) 38%, var(--dmp-line-strong));
+}
+
+.dmp-sch-card-live {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dmp-sch-pulse 1.6s ease-in-out infinite;
+}
+
+.dmp-sch-card-warn {
+  flex: none;
+  color: var(--dmp-warning);
+}
+
+.dmp-sch-avatar {
+  display: grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  place-items: center;
+}
+
+.dmp-sch-avatar.is-small {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.dmp-sch-avatar.is-job {
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 11%, transparent);
+}
+
+.dmp-sch-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dmp-sch-card-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dmp-sch-dot {
+  position: absolute;
+  z-index: 2;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 52%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.dmp-sch-dot.is-past {
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 45%, transparent);
+}
+
+/* 等待触发：只有一条横向虚线，不再占用左侧栏。 */
+.dmp-sch-waiting {
+  flex: none;
+  margin-top: auto;
+  padding: 8px 0 2px;
+}
+
+.dmp-sch-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: default;
+}
+
+.dmp-sch-wait:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent);
+}
+
+.dmp-sch-wait-line {
+  flex: 1 1 auto;
+  border-top: 1px dashed color-mix(in srgb, var(--dsw-alias-label-tertiary) 58%, transparent);
+}
+
+.dmp-sch-wait-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 44%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@keyframes dmp-sch-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+
+/* 每个执行点都是头像；头像本身落在横向泳道线上。 */
+@media (prefers-reduced-motion: reduce) {
+  .dmp-sch-runcard,
+  .dmp-sch-runcard-live {
+    animation: none;
+  }
+}
+
+.dmp-sch-lanes {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.dmp-sch-lane-boundary {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--dsw-alias-label-tertiary) 30%, transparent);
+  pointer-events: none;
+}
+
+.dmp-sch-chain-box {
+  position: absolute;
+  z-index: 1;
+  border: 1px dashed color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 4%, transparent);
+  pointer-events: none;
+}
+
+.dmp-sch-chain-link {
+  position: absolute;
+  z-index: 1;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--dsw-alias-state-business-primary) 44%, transparent);
+  pointer-events: none;
+}
+
+.dmp-sch-chip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-secondary) 26%, transparent);
+  pointer-events: auto;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  box-sizing: border-box;
+  cursor: default;
+  place-items: center;
+}
+
+.dmp-sch-chip:hover {
+  z-index: 5;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 62%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, transparent);
+}
+
+.dmp-sch-chip.is-waiting {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 46%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
+}
+
+.dmp-sch-chip.is-running {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 64%, transparent);
+}
+
+.dmp-sch-chip.is-warn {
+  border-color: color-mix(in srgb, var(--dmp-warning) 52%, transparent);
+}
+
+.dmp-sch-chip .dmp-sch-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.dmp-sch-chip .dmp-sch-avatar img {
+  border-radius: 50%;
+}
+
+.dmp-sch-chip .dmp-sch-avatar svg {
+  width: 9px;
+  height: 9px;
+}
+
+.dmp-sch-chip-warn {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dmp-warning);
+}
+
+/* 聚合桶的计数直接做进圆点里，不再挂角标，避免压到相邻泳道。 */
+.dmp-sch-chip-count {
+  color: var(--dsw-alias-label-primary);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* 过去执行：宽度按真实持续时间比例，短执行保留 8px 下限。 */
+.dmp-sch-past {
+  position: absolute;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 8px 0 5px;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 36%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, var(--dsw-alias-bg-base));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+  pointer-events: auto;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+/* 短执行画成细条，保留 8px 最小宽度；透明外扩只增加 hover 命中区。 */
+.dmp-sch-past::after {
+  position: absolute;
+  inset: -6px -4px;
+  content: '';
+}
+
+.dmp-sch-past.is-line {
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+.dmp-sch-past.is-line.is-ok {
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 30%, transparent);
+}
+
+.dmp-sch-past.is-line.is-fail {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);
+}
+
+.dmp-sch-past.is-line.is-warn,
+.dmp-sch-past.is-line.is-timeout {
+  background: color-mix(in srgb, var(--dmp-warning) 34%, transparent);
+}
+
+.dmp-sch-past.is-line.is-interrupted {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent);
+}
+
+.dmp-sch-past.is-line.is-muted {
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 20%, transparent);
+}
+
+/* 正在运行的泳道整行点亮：任何缩放下都能一眼看到谁在跑。 */
+.dmp-sch-lane-band {
+  position: absolute;
+  z-index: 0;
+  right: 0;
+  left: 0;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent),
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 4%, transparent) 48%,
+    transparent 82%
+  );
+  pointer-events: none;
+}
+
+/* 悬停只提亮描边，不覆盖状态底色。 */
+.dmp-sch-past:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 44%, var(--dmp-line-strong));
+  box-shadow:
+    inset 2px 0 0 var(--dmp-past-edge, color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent)),
+    0 2px 8px rgb(0 0 0 / 26%);
+}
+
+.dmp-sch-past.is-line:hover {
+  box-shadow: none;
+}
+
+/* 底色和描边都跟状态走：成功保持中性灰，只有异常才上色。 */
+.dmp-sch-past.is-ok {
+  --dmp-past-edge: color-mix(in srgb, var(--dsw-alias-label-tertiary) 34%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--dmp-past-edge);
+}
+
+.dmp-sch-past.is-fail {
+  --dmp-past-edge: color-mix(in srgb, var(--dsw-alias-state-error-primary) 56%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 17%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--dmp-past-edge);
+}
+
+.dmp-sch-past.is-warn,
+.dmp-sch-past.is-timeout {
+  --dmp-past-edge: color-mix(in srgb, var(--dmp-warning) 58%, transparent);
+  border-color: color-mix(in srgb, var(--dmp-warning) 44%, transparent);
+  background: color-mix(in srgb, var(--dmp-warning) 15%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--dmp-past-edge);
+}
+
+.dmp-sch-past.is-interrupted {
+  --dmp-past-edge: color-mix(in srgb, var(--dsw-alias-state-business-primary) 50%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 38%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--dmp-past-edge);
+}
+
+.dmp-sch-past.is-muted {
+  --dmp-past-edge: color-mix(in srgb, var(--dsw-alias-label-tertiary) 34%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 30%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 10%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--dmp-past-edge);
+}
+
+/* 挤在一起的执行合成一个桶：左右边界仍是首尾的真实时间，中间用斜纹表示省略。 */
+.dmp-sch-past.is-bucket {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent) 0 3px,
+    transparent 3px 7px
+  );
+}
+
+/* 历史桶的计数也放在条内，复杂密度下不再有别的东西压在泳道分界上。 */
+.dmp-sch-past-count {
+  margin: 0 auto;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dmp-sch-past .dmp-sch-avatar {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+}
+
+.dmp-sch-past .dmp-sch-avatar svg {
+  width: 9px;
+  height: 9px;
+}
+
+.dmp-sch-past-time {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 9.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.dmp-sch-past-body {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dmp-sch-past-name {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dmp-sch-past-desc {
+  flex: 0 0 auto;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 8.5px;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+
+
+
+
+
+
+
+
+
+.dmp-sch-runs {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: auto;
+}
+
+
+
+
+
+/* 跳转高亮：位置和高度由行给出，闪三次后组件自己摘掉。 */
+.dmp-sch-lane-flash {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  border-radius: 10px;
+  pointer-events: none;
+  opacity: 0;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4f7df3) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-brand-primary, #4f7df3) 62%, transparent);
+  animation: dmp-sch-lane-flash 720ms ease-in-out 3;
+}
+
+/* 首帧就是亮的：闪烁从"亮"开始，结束回到 base opacity:0。 */
+@keyframes dmp-sch-lane-flash {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+
+  50% {
+    opacity: 0.15;
+  }
+}
+
