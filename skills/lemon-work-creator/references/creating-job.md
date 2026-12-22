@@ -119,7 +119,7 @@ lemon_work_job_logs("archive-inbox")
 3. 产物：文件在不在该在的位置，内容是否能直接用。
 4. 失败路径：临时把输入挪走或让脚本 `exit 1`，确认失败的运行被记成 `failure`，并且日志能看出原因；试完还原。
 
-最后跑 `lemon_work_job_check`，确认没有配置问题，再打开触发。
+最后跑 `lemon_work_job_list`，确认任务没有配置问题，再打开触发。
 
 ## 6. 启用与交接
 

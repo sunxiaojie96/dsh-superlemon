@@ -10,6 +10,7 @@ import z from '@deepseek-ai/schemastery'
 
 import { readContextSettings, type ContextConfig } from './host/config.ts'
 import { registerMemoryContext } from './host/agent/context.ts'
+import { registerWorkspaceToolGate } from './host/agent/tool-activation.ts'
 import { registerMemoryPrompt } from './host/agent/prompt.ts'
 import { registerMemoryTools } from './host/agent/tools.ts'
 import { LemonMemoryService } from './host/lemon-memory-service.ts'
@@ -19,6 +20,7 @@ import { registerWatchdog } from './host/watchdog/register.ts'
 import type { WatchdogPluginConfig } from './host/watchdog/daemon/scheduler.ts'
 import { registerWorkers } from './host/worker/register.ts'
 import type { WorkerPluginConfig } from './host/worker/service.ts'
+import { registerWorkspaceActivationReconcile } from './host/workspace-reconcile.ts'
 import {
   MEMORY_TOOL_MODES,
   RETRIEVAL_MODES,
@@ -71,6 +73,8 @@ export function apply(ctx: Context, config: LemonConfig): void {
   const memoryDir = normalizeMemoryDir(config.memoryDir)
   const context = (): ReturnType<typeof readContextSettings> => readContextSettings(config.context)
   new LemonMemoryService(ctx, memoryDir, config.toolsMode, context)
+  registerWorkspaceActivationReconcile(ctx, memoryDir)
+  registerWorkspaceToolGate(ctx, memoryDir)
   if (config.toolsMode !== 'off') registerMemoryPrompt(ctx, memoryDir, config.toolsMode)
   registerMemoryTools(ctx, memoryDir, config.toolsMode)
   registerMemoryContext(ctx, undefined, memoryDir, context)

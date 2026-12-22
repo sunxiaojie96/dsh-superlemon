@@ -46,3 +46,12 @@ test('所有 lemon_* 工具描述集中定义且与工具一一对应', () => {
     }
   }
 })
+
+test('任务和 Worker 的诊断已合并进列表工具', () => {
+  const names = allTools.map((tool) => tool.name)
+  for (const removed of ['lemon_work_job_check', 'lemon_work_job_status', 'lemon_work_worker_check']) {
+    assert.equal(names.includes(removed), false, `${removed} 不应再注册为 Agent 工具`)
+  }
+  assert.ok(names.includes('lemon_work_job_list'))
+  assert.ok(names.includes('lemon_work_worker_list'))
+})

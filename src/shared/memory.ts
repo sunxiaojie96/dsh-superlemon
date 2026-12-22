@@ -2,6 +2,7 @@
 
 import type { OpenLoopGroup, OpenLoopPriority } from './open-loops.ts'
 import type { UserDimension, UserKind, UserStatus } from './user-cognition.ts'
+import type { WorkspaceActivationState } from './workspace-activation.ts'
 
 export type LemonMemoryModule =
   | 'records'
@@ -40,11 +41,15 @@ export interface LemonMemoryDiagnostic {
   message: string
 }
 
-/** 一个可切换的工作区及其记忆库位置。 */
+/** 一个可切换的工作区及其记忆库位置与启用状态。 */
 export interface LemonMemoryWorkspaceOption {
   workspace: LemonMemoryWorkspace
-  /** 该工作区的记忆库根目录；没有记忆库时为 null。 */
+  /** 该工作区的记忆库根目录；未启用或没有记忆库时为 null。 */
   memoryRoot: string | null
+  /** 宿主设置里的启用状态；只有 enabled 才使用这个工作区。 */
+  activation: WorkspaceActivationState
+  /** 非启用状态的原因，或启用时遗留的数据异常说明。 */
+  activationDiagnostic?: string
 }
 
 /** 工作区选择弹窗里展示的记忆条目数量。 */
@@ -71,6 +76,8 @@ export interface LemonMemoryStatus {
   memoryDir: string
   /** 可切换的工作区；面板选择器用。 */
   workspaces: LemonMemoryWorkspaceOption[]
+  /** 选中工作区的启用状态；没有选中时缺省。 */
+  activation?: WorkspaceActivationState
   diagnostic?: string
 }
 

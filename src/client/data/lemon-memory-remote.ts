@@ -43,6 +43,7 @@ import type {
   LemonTokenDebugResult,
 } from '../../shared/memory.ts'
 import type { LemonRetrievalRun } from '../../shared/retrieval.ts'
+import type { LemonWorkspaceActivationResult } from '../../shared/workspace-activation.ts'
 import type { DshModelCatalog } from '../../shared/model-catalog.ts'
 import type {
   LemonMemoryContextSettings,
@@ -99,6 +100,7 @@ export const LEMON_MEMORY_DESCRIPTORS: readonly InvocationDescriptor[] = [
     descriptor('saveStatic', [parameter('input')]),
     descriptor('status', [parameter('workspaceId', true)]),
     descriptor('workspaces', []),
+    descriptor('setWorkspaceActivation', [parameter('workspaceId'), parameter('enabled')]),
     descriptor('tokenDebug', [parameter('sessionId')]),
     descriptor('retrievalStatus', []),
     descriptor('retrievalRuns', []),
@@ -149,6 +151,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       saveStatic(input: LemonMemoryStaticSettings): Promise<RemoteResult<LemonMemorySaveStaticResult>>
       status(workspaceId?: string): Promise<RemoteResult<LemonMemoryStatus>>
       workspaces(): Promise<RemoteResult<LemonMemoryWorkspaceOverview[]>>
+      setWorkspaceActivation(
+        workspaceId: string,
+        enabled: boolean,
+      ): Promise<RemoteResult<LemonWorkspaceActivationResult>>
       tokenDebug(sessionId: string): Promise<RemoteResult<LemonTokenDebugResult | null>>
       retrievalStatus(): Promise<RemoteResult<LemonRetrievalRun | null>>
       retrievalRuns(): Promise<RemoteResult<LemonRetrievalRun[]>>

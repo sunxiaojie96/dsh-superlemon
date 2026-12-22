@@ -34,7 +34,13 @@ export class WatchdogRemoteService extends TypertRemoteService {
   }
 
   async status(): Promise<WatchdogStatus> {
-    return await this.watchdog.status()
+    const status = await this.watchdog.status()
+    // 停用工作区即使刚取消还在收尾，也不在任务面板里露出来。
+    return {
+      ...status,
+      workspaces: status.workspaces.filter((item) => this.watchdog.isWorkspaceAllowed(item.workspace)),
+      running: status.running.filter((item) => this.watchdog.isWorkspaceAllowed(item.workspace)),
+    }
   }
 
   async jobs(): Promise<WatchdogJobRow[]> {
@@ -72,6 +78,9 @@ export class WatchdogRemoteService extends TypertRemoteService {
   }
 
   async history(workspace: string, from: string, to: string): Promise<WatchdogHistoryResult> {
+    if (!this.watchdog.isWorkspaceAllowed(workspace)) {
+      throw new Error('WORKSPACE_DISABLED: 当前工作区未启用 Super Lemon，不能读取其中的脚本任务历史')
+    }
     const end = Number.isFinite(Date.parse(to)) ? Date.parse(to) : Date.now()
     const start = Number.isFinite(Date.parse(from)) ? Date.parse(from) : end - 30 * 86_400_000
     const dirs = watchdogDirs(workspace)

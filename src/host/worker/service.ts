@@ -111,6 +111,8 @@ export interface WorkerServiceOptions {
    * 分配领导权，只有 leader 的 tick 才真的调度。手动运行不受这个限制。
    */
   isLeader?: (() => boolean) | undefined
+  /** 工作区级启用开关；缺省视为全部允许，方便只测 Worker 本身的既有用例。 */
+  isWorkspaceEnabled?: ((workspace: string) => boolean) | undefined
 }
 
 interface WorkerStateEntry {
@@ -158,6 +160,7 @@ export class WorkerService {
   private readonly config: WorkerPluginConfig
   private readonly workspaceRegistry: (() => WorkerWorkspaceRegistry | undefined) | undefined
   private readonly isLeader: (() => boolean) | undefined
+  private readonly isWorkspaceEnabled: (workspace: string) => boolean
   private timer: NodeJS.Timeout | null = null
   private started = false
   private readonly running = new Map<string, Promise<WorkerRunRecord>>()
@@ -182,6 +185,7 @@ export class WorkerService {
     this.config = options.config
     this.workspaceRegistry = options.workspaceRegistry
     this.isLeader = options.isLeader
+    this.isWorkspaceEnabled = options.isWorkspaceEnabled ?? (() => true)
     this.engine = new TriggerEngine<WorkerTargetData>({
       // Worker 的旧行为是启动后当前分钟到点就跑；Watchdog 才跳过当前分钟。
       primeOnEnsure: (target) => target.trigger.kind !== 'cron',
@@ -227,6 +231,11 @@ export class WorkerService {
   list(): WorkerRow[] {
     if (Date.now() - this.lastLoadedAt > 5_000) this.reload()
     return this.workers.map((worker) => this.rowOf(worker))
+  }
+
+  /** 供只读工具校验显式工作区：只认当前启用的注册工作区，不把未知或停用的路径当成空工作区。 */
+  hasWorkspace(workspace: string): boolean {
+    return this.workspaces().includes(workspace)
   }
 
   /**
@@ -287,6 +296,7 @@ export class WorkerService {
   /** 手动运行一次；task 非空时替换本次的 task.md 默认任务。 */
   async run(name: string, workspace?: string, task = ''): Promise<WorkerRunResult> {
     const taskInput = normalizeTaskInput(task)
+    if (workspace !== undefined && workspace !== '') this.assertWorkspaceEnabled(workspace)
     const workers = this.reload()
     const worker = findWorker(workers, name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
@@ -297,7 +307,7 @@ export class WorkerService {
 
   /** 停止正在运行的 Worker：打断本轮，运行记录落 canceled。 */
   async stopRun(name: string, workspace?: string): Promise<WorkerStopResult> {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const key = keyOf(worker.workspace, worker.name)
     if (this.deleting.has(key)) throw new Error(`Worker ${worker.name} 正在删除`)
@@ -308,9 +318,24 @@ export class WorkerService {
     return { name: worker.name, runId }
   }
 
+  /**
+   * 工作区停用：不再列出它的 Worker，并打断其中仍在运行的实例。
+   * 真正的收尾仍走 finishRun，运行记录会以 canceled 落盘并保留原因。
+   */
+  cancelWorkspace(workspace: string, note = '所属工作区已停用'): number {
+    let canceled = 0
+    for (const [key, controller] of this.cancelers) {
+      if (workspaceOf(key) !== workspace) continue
+      controller.abort(note)
+      canceled += 1
+    }
+    this.reload()
+    return canceled
+  }
+
   /** 读某个 Worker 最近的运行记录（runs.jsonl，最近的在前）。 */
   runs(name: string, workspace?: string, limit = 20): WorkerRunsResult {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 100)
     return readRunRecords(worker.directory, safeLimit)
@@ -323,7 +348,7 @@ export class WorkerService {
    * 会话日志通过 DSH 的 sessionQuery 服务读取，不会让已结束的会话变活或占用写句柄。
    */
   async process(name: string, workspace: string | undefined, runId: string): Promise<WorkerProcessResult> {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const record = readRunRecords(worker.directory, 100_000).runs.find((item) => item.runId === runId)
     if (record === undefined) throw new Error(`找不到运行记录 ${runId}`)
@@ -394,7 +419,7 @@ export class WorkerService {
    * 只能由 self-wake 类型的 Worker 调用；计划是一个一次性的 pending。
    */
   wake(name: string, workspace?: string, request: WorkerWakeRequest = {}): WorkerRow {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     if (worker.trigger.kind !== 'self-wake') {
       throw new Error(`Worker ${name} 不是 self-wake 触发，不能设置自主唤醒`)
@@ -439,6 +464,7 @@ export class WorkerService {
     limit?: number | undefined
     workspace?: string | undefined
   } = {}): WorkerDeliverablesResult {
+    if (options.workspace !== undefined && options.workspace !== '') this.assertWorkspaceEnabled(options.workspace)
     const workspace = options.workspace ?? this.workspaceForCwd(options.cwd)
     const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 5)), 20)
     const workers = loadWorkspaceWorkers(workspace, this.memoryDir)
@@ -473,7 +499,7 @@ export class WorkerService {
 
   /** 读取 Worker 的定义文件（默认 Worker.md），只读展示。 */
   definition(name: string, workspace?: string): WorkerDefinitionResult {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     try {
       return {
@@ -489,7 +515,7 @@ export class WorkerService {
 
   /** 读取 Worker 目录里的文件头像；只在 avatarFile 存在时调用。 */
   avatar(name: string, workspace?: string): WorkerAvatarResult {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const file = worker.avatarFile
     if (file === null) throw new Error(`Worker ${name} 没有文件头像`)
@@ -508,7 +534,7 @@ export class WorkerService {
 
   /** 上传头像：校验后原子写入 worker.<ext>，并清掉其它格式的旧头像。 */
   uploadAvatar(name: string, workspace: string | undefined, dataUrl: string): WorkerRow {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const parsed = parseAvatarDataUrl(dataUrl)
     const target = join(worker.directory, `worker.${parsed.ext}`)
@@ -525,18 +551,18 @@ export class WorkerService {
     }
     removeAvatarFiles(worker.directory, parsed.ext)
     this.reload()
-    const updated = findWorker(this.reload(), name, worker.workspace)
+    const updated = this.findActiveWorker(name, worker.workspace)
     if (updated === undefined) throw new Error(`上传后加载不到 Worker ${name}`)
     return this.rowOf(updated)
   }
 
   /** 恢复默认：删掉文件头像；没有文件头像时界面显示 Bot 图标。 */
   resetAvatar(name: string, workspace?: string): WorkerRow {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     removeAvatarFiles(worker.directory)
     this.reload()
-    const updated = findWorker(this.reload(), name, worker.workspace)
+    const updated = this.findActiveWorker(name, worker.workspace)
     if (updated === undefined) throw new Error(`恢复后加载不到 Worker ${name}`)
     return this.rowOf(updated)
   }
@@ -632,7 +658,7 @@ export class WorkerService {
    * 会话记录保留（DSH 删工作区后这些会话会显示在「未分组」里）。
    */
   async remove(name: string, workspace?: string): Promise<WorkerDeleteResult> {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const key = keyOf(worker.workspace, worker.name)
     if (this.running.has(key)) throw new Error(`Worker ${name} 正在运行，先停止再删除`)
@@ -661,7 +687,7 @@ export class WorkerService {
 
   /** 只改传入的字段，保留 worker.yml 里其它键和注释。 */
   async update(name: string, patch: WorkerConfigPatch, workspace?: string): Promise<WorkerRow> {
-    const worker = findWorker(this.reload(), name, workspace)
+    const worker = this.findActiveWorker(name, workspace)
     if (worker === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
     const key = keyOf(worker.workspace, worker.name)
     if (this.running.has(key)) throw new Error(`Worker ${name} 正在运行，先等它结束`)
@@ -910,6 +936,10 @@ export class WorkerService {
     // 两个宿主同时写会把对方的时间线改乱。
     if (this.isLeader !== undefined && !this.isLeader()) return
     try {
+      // 设置可能由另一个宿主写入；即使本进程没收到通知，也在下一轮及时收尾。
+      for (const [key, controller] of this.cancelers) {
+        if (!this.isWorkspaceEnabled(workspaceOf(key))) controller.abort('所属工作区已停用')
+      }
       const workers = this.reload()
       const now = new Date()
       const targets = workers.map((worker) => this.targetOf(worker))
@@ -1095,7 +1125,7 @@ export class WorkerService {
     if (after === '') throw new Error('after_worker 必须是非空字符串')
     if (!isValidWorkerName(after)) throw new Error('after_worker 不是合法的 Worker 名')
     if (after === worker.name) throw new Error('不能等待自己完成')
-    const upstream = findWorker(this.reload(), after, worker.workspace)
+    const upstream = this.findActiveWorker( after, worker.workspace)
     if (upstream === undefined) throw new Error(`after_worker 找不到上游 Worker：${after}`)
 
     const expires = request.expiresInSeconds ?? SELF_WAKE_EXPIRES_DEFAULT_SECONDS
@@ -1376,9 +1406,22 @@ export class WorkerService {
     return workers
   }
 
+  private assertWorkspaceEnabled(workspace: string): void {
+    if (!this.isWorkspaceEnabled(workspace)) {
+      throw new Error('WORKSPACE_DISABLED: 当前工作区未启用 Super Lemon，不能管理或运行其中的 Worker')
+    }
+  }
+
+  /** 带显式工作区的读取/管理方法统一经过这里；不传工作区时只会在已启用列表里按名字查找。 */
+  private findActiveWorker(name: string, workspace?: string): WorkerDefinition | undefined {
+    if (workspace !== undefined && workspace !== '') this.assertWorkspaceEnabled(workspace)
+    return findWorker(this.reload(), name, workspace)
+  }
+
   private pickWorkspace(requested?: string): string {
     const list = this.workspaces()
     if (requested !== undefined && requested !== '') {
+      this.assertWorkspaceEnabled(requested)
       const found = list.find((item) => item === requested)
       if (found === undefined) throw new Error(`没有找到工作区：${requested}`)
       return found

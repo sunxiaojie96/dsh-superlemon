@@ -257,7 +257,7 @@ export async function runWorker(
 
   const setup = async (rawContext: unknown, created?: WorkerAgent): Promise<void> => {
     const agentCtx = rawContext as PromptContextFace
-    if (created !== undefined) markLemonWorker(created, worker.name, worker.memoryMode)
+    if (created !== undefined) markLemonWorker(created, worker.name, worker.memoryMode, worker.workspace)
     // 普通会话的 bash/read 等能力来自 agent preset 组合；不挂 preset 的 agent
     // 只能看到全局工具，Worker 会变成“没手没脚”。所以先绑定 preset，再叠加
     // Worker 自己的提示词、工具白名单与汇报工具。
@@ -338,7 +338,7 @@ export async function runWorker(
       handle = await createFresh()
     }
     agent = handle.agent
-    markLemonWorker(agent, worker.name, worker.memoryMode)
+    markLemonWorker(agent, worker.name, worker.memoryMode, worker.workspace)
     applySessionTitle(ctx, agent, worker)
 
     applyPermission(ctx, agent, worker)
@@ -364,6 +364,10 @@ export async function runWorker(
 
     const report = reportPromise.current
     const text = (report?.summary ?? summary.text).trim()
+    // abort(reason) 用字符串区分手动停止与工作区停用，写进运行记录给用户交代。
+    const cancelNote = idle === 'canceled' && typeof signal?.reason === 'string' && signal.reason !== ''
+      ? signal.reason
+      : '用户手动停止'
     // 'completed' 是正常结束的哨兵值，写进 note 只会和 outcome 重复。
     const reason = summary.reason === 'completed' ? undefined : summary.reason
     let outcome: WorkerOutcome
@@ -378,10 +382,10 @@ export async function runWorker(
 
     const result: WorkerRunOutcome = {
       outcome,
-      text: text === '' ? (idle === 'canceled' ? '（运行被手动停止）' : '（worker 没有返回文本）') : text,
+      text: text === '' ? (idle === 'canceled' ? (cancelNote === '用户手动停止' ? '（运行被手动停止）' : `（${cancelNote}）`) : '（worker 没有返回文本）') : text,
       reply: summary.text.trim(),
       reported: report !== null,
-      note: report?.detail ?? (idle === 'canceled' ? '用户手动停止' : reason ?? ''),
+      note: report?.detail ?? (idle === 'canceled' ? cancelNote : reason ?? ''),
       sessionId,
       conversationId: sessionId,
       conversationMode,

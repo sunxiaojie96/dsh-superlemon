@@ -11,6 +11,13 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 
 import { DEFAULT_MEMORY_DIR, detectLayoutAt, normalizeMemoryDir } from './memory/layout.ts'
 import { isWorkerSpacePath } from './workspaces.ts'
+import {
+  activationDiagnostic,
+  ensureEnabledMemoryRootSync,
+  getWorkspaceActivationSync,
+  setWorkspaceActivationSync,
+} from './workspace-activation.ts'
+import type { LemonWorkspaceActivationResult } from '../shared/workspace-activation.ts'
 import { KnowledgeStore } from './memory/knowledge.ts'
 import type { KnowledgeSummary } from './memory/knowledge.ts'
 import { ExperienceStore } from './memory/experience.ts'
@@ -435,11 +442,53 @@ export class LemonMemoryService extends TypertRemoteService {
 
   private async workspaceOptions(): Promise<LemonMemoryWorkspaceOption[]> {
     return Promise.all(
-      this.workspaceEntities().map(async (workspace) => ({
-        workspace: toWorkspace(workspace),
-        memoryRoot: (await this.detectLayout(workspace.path)).memoryRoot,
-      })),
+      this.workspaceEntities().map(async (workspace): Promise<LemonMemoryWorkspaceOption> => {
+        const activation = getWorkspaceActivationSync(workspace.path, this.memoryDir)
+        if (!activation.enabled) {
+          return {
+            workspace: toWorkspace(workspace),
+            memoryRoot: null,
+            activation: activation.state,
+            ...(activation.diagnostic === undefined
+              ? { activationDiagnostic: activationDiagnostic(activation) }
+              : { activationDiagnostic: activation.diagnostic }),
+          }
+        }
+        // 已经明确启用的工作区可以补建空记忆库；禁用工作区永不因读取而落盘。
+        try {
+          const memoryRoot = ensureEnabledMemoryRootSync(workspace.path, this.memoryDir)
+            ?? await this.detectLayout(workspace.path).then((layout) => layout.memoryRoot)
+          return {
+            workspace: toWorkspace(workspace),
+            memoryRoot,
+            activation: 'enabled',
+            ...(activation.diagnostic === undefined ? {} : { activationDiagnostic: activation.diagnostic }),
+          }
+        } catch (error) {
+          return {
+            workspace: toWorkspace(workspace),
+            memoryRoot: null,
+            activation: 'error',
+            activationDiagnostic: error instanceof Error ? error.message : String(error),
+          }
+        }
+      }),
     )
+  }
+
+  /** 面板工作区选择器里的开关；禁用保留数据，启用时准备空记忆库。 */
+  async setWorkspaceActivation(
+    workspaceId: string,
+    enabled: boolean,
+  ): Promise<LemonWorkspaceActivationResult> {
+    const entity = this.workspaceEntities().find((item) => item.id === workspaceId)
+    if (!entity) throw new Error(`WORKSPACE_NOT_FOUND: 找不到工作区 ${workspaceId}`)
+    const activation = setWorkspaceActivationSync(entity.path, enabled, this.memoryDir)
+    return {
+      workspaceId,
+      activation,
+      ...(activation.diagnostic === undefined ? {} : { message: activation.diagnostic }),
+    }
   }
 
   private async detectLayout(workspaceRoot: string): Promise<MemoryLayout> {
@@ -552,12 +601,25 @@ export class LemonMemoryService extends TypertRemoteService {
         diagnostic: '没有可用的 workspace',
       }
     }
+    if (selected.activation !== 'enabled' || selected.memoryRoot === null) {
+      const activation = getWorkspaceActivationSync(selected.workspace.root, this.memoryDir)
+      return {
+        ok: false,
+        workspace: selected.workspace,
+        memoryRoot: null,
+        memoryDir: this.memoryDir,
+        workspaces,
+        activation: activation.state,
+        diagnostic: selected.activationDiagnostic ?? activationDiagnostic(activation),
+      }
+    }
     return {
       ok: true,
       workspace: selected.workspace,
       memoryRoot: selected.memoryRoot,
       memoryDir: this.memoryDir,
       workspaces,
+      activation: 'enabled',
     }
   }
 
@@ -1050,6 +1112,7 @@ markRemoteMethods(LemonMemoryService.prototype, [
   'saveStatic',
   'status',
   'workspaces',
+  'setWorkspaceActivation',
   'tokenDebug',
   'retrievalStatus',
   'retrievalRuns',

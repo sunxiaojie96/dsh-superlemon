@@ -314,9 +314,16 @@ export class WatchdogDaemon {
       case 'workspaces.update': {
         const next = params.workspaces
         if (!Array.isArray(next)) throw new Error('workspaces 必须是数组')
+        const before = this.workspaces()
         client.workspaces = next.filter((item): item is string => typeof item === 'string')
+        const after = this.workspaces()
+        const afterSet = new Set(after)
+        // 只有明确的 workspaces.update 才取消任务；宿主断开时只是不再调度，不杀正在跑的进程。
+        for (const workspace of before) {
+          if (!afterSet.has(workspace)) this.scheduler.cancelWorkspace(workspace)
+        }
         this.scheduler.reload()
-        return { workspaces: this.workspaces().length }
+        return { workspaces: after.length }
       }
       case 'status':
         return { ...this.scheduler.status(), daemon: this.daemonView(client) }

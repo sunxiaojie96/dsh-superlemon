@@ -82,9 +82,18 @@ function WorkspaceEmptyGate({
 }) {
   const { catalog, loading, error } = useMemoryData()
   if (loading || error || !catalog) return <>{children}</>
-  const empty = catalog.status.memoryRoot === null || memoryFileCount(catalog) === 0
+  const { status } = catalog
+  const empty = status.memoryRoot === null || memoryFileCount(catalog) === 0
   if (!empty) return <>{children}</>
-  return <WorkspaceEmptyState t={t} onSwitch={onSwitch} />
+  const activation = status.activation ?? (status.memoryRoot === null ? 'unconfigured' : 'enabled')
+  return (
+    <WorkspaceEmptyState
+      t={t}
+      onSwitch={onSwitch}
+      activation={activation}
+      diagnostic={status.diagnostic}
+    />
+  )
 }
 
 /** 把当前工作区根目录传给模块；脚本任务和 Worker 用它做过滤。 */
@@ -242,7 +251,15 @@ export function MemoryPanel({ t, memory, watchdog, worker, modelCatalog, desktop
         />
 
         {view === 'settings' ? (
-          <SettingsView memory={memory} t={t} modelCatalog={modelCatalog} onBack={() => setView('tabs')} />
+          <SettingsView
+            memory={memory}
+            t={t}
+            modelCatalog={modelCatalog}
+            workspaceId={workspace?.id}
+            workspaceTitle={workspace?.title}
+            onWorkspaceChange={chooseWorkspace}
+            onBack={() => setView('tabs')}
+          />
         ) : (
           <>
             <div
@@ -305,7 +322,10 @@ export function MemoryPanel({ t, memory, watchdog, worker, modelCatalog, desktop
                   hidden={!selected}
                 >
                   {tab.workspaceScoped ? (
-                    <WorkspaceEmptyGate t={t} onSwitch={() => setPickerOpen(true)}>
+                    <WorkspaceEmptyGate
+                      t={t}
+                      onSwitch={() => setPickerOpen(true)}
+                    >
                       {content}
                     </WorkspaceEmptyGate>
                   ) : (

@@ -7,6 +7,7 @@ import { WorkerService } from './service.ts'
 import { registerWorkerTools } from './tools.ts'
 import { WorkerRemoteService } from './remote.ts'
 import { isWorkerSpacePath } from '../workspaces.ts'
+import { isWorkspaceEnabledSync, onWorkspaceActivationChange } from '../workspace-activation.ts'
 
 interface WorkspaceEntity {
   readonly id: string
@@ -49,6 +50,7 @@ export function registerWorkers(
       return registry
         .list()
         .filter((item) => !isWorkerSpacePath(item.path, memoryDir))
+        .filter((item) => isWorkspaceEnabledSync(item.path, memoryDir))
         .map((item) => item.path)
     } catch {
       // 工作区服务还没就绪时先不调度；下一轮检查会重试。
@@ -62,6 +64,7 @@ export function registerWorkers(
     config,
     workspaceRegistry: registryFace,
     isLeader: options.isLeader,
+    isWorkspaceEnabled: (workspace) => isWorkspaceEnabledSync(workspace, memoryDir),
   })
   ctx.effect(() => {
     service.start()
@@ -69,6 +72,10 @@ export function registerWorkers(
       service.stop()
     }
   })
+  ctx.effect(() => onWorkspaceActivationChange((changed) => {
+    if (!isWorkspaceEnabledSync(changed, memoryDir)) service.cancelWorkspace(changed)
+    else service.reload()
+  }))
   registerWorkerTools(ctx, service)
   new WorkerRemoteService(ctx, service)
 }

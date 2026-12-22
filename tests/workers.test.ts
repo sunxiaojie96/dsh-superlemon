@@ -21,7 +21,7 @@ import {
 } from '../src/host/worker/runs.ts'
 import type { WorkerDeliverable, WorkerReport, WorkerRunRecord } from '../src/shared/worker.ts'
 import { applySessionTitle, workerReportTool, workerSessionTitle, workerTaskMessage } from '../src/host/worker/runner.ts'
-import { formatCheck, formatWorkerDetail, formatWorkerList, formatWorkerRow } from '../src/host/worker/tools.ts'
+import { formatWorkerDetail, formatWorkerList, formatWorkerRow, workerTools } from '../src/host/worker/tools.ts'
 import { deliverablesBySession, recentDeliverables } from '../src/client/panel/worker/model/format.ts'
 import {
   loadWorkspaceWorkers,
@@ -232,6 +232,7 @@ test('worker.yml 解析默认值：memory 默认 readonly、project 空间不建
     assert.ok(restriction?.deny?.includes('lemon_memory_record'))
     assert.ok(restriction?.deny?.includes('lemon_work_job_create'))
     assert.equal(restriction?.deny?.includes('lemon_memory_search'), false)
+    assert.equal(restriction?.deny?.includes('lemon_memory_list'), false)
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }
@@ -246,6 +247,7 @@ test('tools.allow 覆盖默认工具策略；memory=off 把读取也一起挡掉
     assert.ok(worker !== undefined)
     const off = workerToolRestriction(worker)
     assert.ok(off?.deny?.includes('lemon_memory_search'))
+    assert.ok(off?.deny?.includes('lemon_memory_list'))
 
     writeFileSync(
       join(worker.directory, 'worker.yml'),
@@ -407,7 +409,7 @@ test('service.run：task 超长在入口拒绝，task.md 不参与', async () =>
   }
 })
 
-test('坏的 cron 与缺失 task.md 会进入 check 报告', () => {
+test('坏的 cron 与缺失 task.md 会进入 check 报告并在 worker_list 中直接列出', async () => {
   const ws = workspace()
   try {
     const service = serviceFor(ws)
@@ -423,6 +425,12 @@ test('坏的 cron 与缺失 task.md 会进入 check 报告', () => {
     assert.ok(problems.every((problem) => problem.kind === 'config'))
     assert.ok(problems.some((problem) => problem.message.includes('cron')))
     assert.ok(problems.some((problem) => problem.message.includes('task.md')))
+    const listTool = workerTools(service).find((tool) => tool.name === 'lemon_work_worker_list')
+    assert.ok(listTool !== undefined)
+    const output = String(await listTool.execute({}, {} as never))
+    assert.match(output, /需要处理的问题：\n- .*\/broken/)
+    assert.match(output, /定义：.*cron/)
+    assert.match(output, /定义：.*task\.md/)
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }
@@ -456,9 +464,9 @@ test('lemon_work_worker_list 的输出：一行一个 Worker，带启停、触�
     service.create({ name: 'digest' })
     service.create({ name: 'hourly', schedule: '0 * * * *' })
     const rows = service.list()
-    const output = formatWorkerList(service.status(), rows, new Map())
+    const output = formatWorkerList(service.status(), rows, new Map(), service.check())
     assert.match(output, /Worker 调度：已启用/)
-    assert.match(output, /共 2 个 Worker · 运行中 0/)
+    assert.match(output, /共 2 个 Worker · 运行中 0 · 未发现问题/)
     assert.match(output, /digest · 仅手动 · 未运行/)
     assert.match(output, /hourly · cron 0 \* \* \* \* · 未运行/)
 
@@ -476,15 +484,31 @@ test('lemon_work_worker_list 的输出：一行一个 Worker，带启停、触�
   }
 })
 
-test('check 输出把定义问题和运行问题分开列出', () => {
+test('lemon_work_worker_list 直接列出定义问题和运行问题的详情，并支持按工作区查看', async () => {
   const ws = workspace()
   try {
     const service = serviceFor(ws)
     const created = service.create({ name: 'digest' })
     appendRunRecord(created.directory, { ...runRecord(1), outcome: 'failure', text: '连接超时' })
-    const output = formatCheck(service.check())
-    assert.match(output, /^共 1 个 Worker，0 个正常，1 个有问题：/m)
+    const listTool = workerTools(service).find((tool) => tool.name === 'lemon_work_worker_list')
+    assert.ok(listTool !== undefined)
+    const output = String(await listTool.execute({}, {} as never))
+    assert.match(output, /共 1 个 Worker · 运行中 0 · 1 个有问题/)
+    assert.match(output, /digest · 仅手动 · .*failure <1s · 问题 1/)
+    assert.match(output, /需要处理的问题：\n- .*\/digest/)
     assert.match(output, /运行：最近一次运行失败（failure）：连接超时/)
+    assert.equal(
+      await listTool.execute({ workspace: ws }, {} as never),
+      String(await listTool.execute({}, {} as never)),
+    )
+    await assert.rejects(
+      async () => listTool.execute({ workspace: join(ws, 'missing') }, {} as never),
+      /没有找到已启用的工作区：.*missing.*顶部的工作区菜单/,
+    )
+    await assert.rejects(
+      async () => listTool.execute({ name: 'digest', workspace: join(ws, 'missing') }, {} as never),
+      /没有找到已启用的工作区：.*missing/,
+    )
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }

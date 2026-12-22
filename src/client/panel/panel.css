@@ -193,6 +193,10 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   max-width: 46%;
 }
 
+.dmp-workspace-picker.is-settings {
+  max-width: 100%;
+}
+
 .dmp-ws-trigger {
   display: inline-flex;
   align-items: center;
@@ -238,6 +242,21 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   transform: rotate(180deg);
 }
 
+.dmp-ws-trigger.is-settings {
+  min-height: 28px;
+  padding: 2px 8px 2px 10px;
+  border-color: var(--dmp-line-strong);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+}
+
+.dmp-ws-trigger.is-settings:hover {
+  border-color: var(--dmp-line-strong);
+  background: var(--dmp-surface-chip);
+  color: var(--dsw-alias-label-primary);
+}
+
 .dmp-ws-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -251,6 +270,26 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   box-shadow: 0 12px 32px color-mix(in srgb, #000 18%, transparent);
+
+  /* 弹窗挂在 body 下，拿不到 .dmp-panel 作用域的别名，需要自带一份。 */
+  --dmp-danger: var(--dsw-alias-state-error-primary, #e5534b);
+  --dmp-line: var(--dsw-alias-border-l1);
+  --dmp-line-strong: var(--dsw-alias-border-l2);
+  --dmp-surface-chip: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-family);
+}
+
+body:not([data-ds-dark-theme]) .dmp-ws-popover {
+  --dmp-line: var(--dsw-alias-border-l2);
+  --dmp-line-strong: var(--dsw-alias-border-l4);
+  --dmp-surface-chip: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.dmp-ws-popover.is-floating {
+  position: fixed;
+  z-index: 1000;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
 }
 
 .dmp-ws-pop-head {
@@ -263,6 +302,13 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.dmp-ws-scope {
+  margin: 0 8px 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 
 .dmp-ws-spin {
@@ -286,10 +332,25 @@ body:not([data-ds-dark-theme]) .dmp-panel {
 
 .dmp-ws-row {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: inherit;
+}
+
+.dmp-ws-row:hover {
+  background: var(--dmp-surface-chip);
+}
+
+.dmp-ws-row-select {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
-  width: 100%;
-  padding: 7px 8px;
+  min-width: 0;
+  padding: 7px 0 7px 8px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -299,8 +360,13 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   cursor: pointer;
 }
 
-.dmp-ws-row:hover {
-  background: var(--dmp-surface-chip);
+.dmp-ws-row-select:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dmp-ws-row > .dmp-set-switch {
+  margin-right: 8px;
 }
 
 .dmp-ws-row.is-active {
@@ -327,11 +393,6 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   white-space: nowrap;
 }
 
-.dmp-ws-row-head svg {
-  flex: none;
-  color: var(--dsw-alias-state-business-primary);
-}
-
 .dmp-ws-row-path {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
@@ -356,6 +417,15 @@ body:not([data-ds-dark-theme]) .dmp-panel {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   text-align: center;
+}
+
+.dmp-ws-hint {
+  margin: 4px 8px 3px;
+  padding-top: 7px;
+  border-top: 1px solid var(--dmp-line);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10.5px;
+  line-height: 1.45;
 }
 
 /* 空工作区：提示可切换，并复用标题栏的工作区弹窗。 */
@@ -432,32 +502,34 @@ body:not([data-ds-dark-theme]) .dmp-panel {
 }
 
 .dmp-module-action {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  gap: 5px;
+  width: auto;
+  height: 32px;
+  padding: 6px 10px;
+  border: .5px solid var(--dsw-alias-border-l3);
+  border-radius: 10px;
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color .15s ease;
 }
 
 .dmp-module-action:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-hover);
 }
 
 .dmp-module-action:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
-.dmp-module-action[aria-expanded='true'] {
-  background: var(--dmp-surface-chip);
-  color: var(--dsw-alias-label-primary);
+  outline-offset: 2px;
 }
 
 .dmp-module-pop {

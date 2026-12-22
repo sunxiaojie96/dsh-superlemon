@@ -10,11 +10,23 @@ type WorkerMemoryMode = 'read' | 'readwrite' | 'off'
 const WORKER_AGENTS = new WeakSet<object>()
 const WORKER_NAMES = new WeakMap<object, string>()
 const WORKER_MEMORY_MODES = new WeakMap<object, WorkerMemoryMode>()
+const WORKER_WORKSPACES = new WeakMap<object, string>()
 
-export function markLemonWorker(agent: object, name?: string, memoryMode?: WorkerMemoryMode): void {
+export function markLemonWorker(
+  agent: object,
+  name?: string,
+  memoryMode?: WorkerMemoryMode,
+  workspace?: string,
+): void {
   WORKER_AGENTS.add(agent)
   if (name !== undefined && name !== '') WORKER_NAMES.set(agent, name)
   if (memoryMode !== undefined) WORKER_MEMORY_MODES.set(agent, memoryMode)
+  if (workspace !== undefined && workspace !== '') WORKER_WORKSPACES.set(agent, workspace)
+}
+
+/** Worker 定义所属的工作区；启用开关跟着它，而不是跟着自主空间的 cwd。 */
+export function lemonWorkerWorkspace(agent: object | undefined): string | undefined {
+  return agent === undefined ? undefined : WORKER_WORKSPACES.get(agent)
 }
 
 export function isLemonWorker(agent: object | undefined): boolean {

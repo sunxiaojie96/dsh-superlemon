@@ -77,7 +77,7 @@ lemon_work_worker_create({
   skills/       放这个 Worker 专用的技能
 ```
 
-手工建目录也行，但除非你很熟字段，否则用工具：它写出的 `worker.yml` 带注释，四段触发配置不会写混。模板只是骨架，不是已经写好的约定。创建后立刻 `lemon_work_worker_list` 和 `lemon_work_worker_check` 各跑一次，先确认能解析、没有配置问题，再往下写内容。
+手工建目录也行，但除非你很熟字段，否则用工具：它写出的 `worker.yml` 带注释，四段触发配置不会写混。模板只是骨架，不是已经写好的约定。创建后立刻跑一次 `lemon_work_worker_list`，确认能解析且没有定义或最近运行问题，再往下写内容。
 
 ## 4. 写 worker.yml
 

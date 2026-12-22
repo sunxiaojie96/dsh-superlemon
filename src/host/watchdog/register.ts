@@ -7,6 +7,7 @@ import { registerWatchdogTools } from './tools.ts'
 import { WatchdogRemoteService } from './remote.ts'
 import type { WatchdogPluginConfig } from './daemon/scheduler.ts'
 import { isWorkerSpacePath } from '../workspaces.ts'
+import { isWorkspaceEnabledSync, onWorkspaceActivationChange } from '../workspace-activation.ts'
 
 interface WorkspaceEntity {
   readonly path: string
@@ -50,6 +51,7 @@ export function registerWatchdog(
       return registry
         .list()
         .filter((item) => !isWorkerSpacePath(item.path, memoryDir))
+        .filter((item) => isWorkspaceEnabledSync(item.path, memoryDir))
         .map((item) => item.path)
     } catch {
       // 工作区服务还没就绪时先不调度；下一轮检查会重试。
@@ -63,6 +65,7 @@ export function registerWatchdog(
     config,
     // 延迟取：profileContext 可能比插件初始化稍晚就绪。
     profile: () => profileName(ctx),
+    allowWorkspace: (workspace) => isWorkspaceEnabledSync(workspace, memoryDir),
   })
   ctx.effect(() => {
     client.start()
@@ -70,6 +73,8 @@ export function registerWatchdog(
       client.stop()
     }
   })
+  // 设置变更由当前宿主写入时立即推送；其它宿主的改动最迟在下一轮 30 秒推送生效。
+  ctx.effect(() => onWorkspaceActivationChange(() => client.refreshWorkspaces()))
   registerWatchdogTools(ctx, client)
   new WatchdogRemoteService(ctx, client)
   return client

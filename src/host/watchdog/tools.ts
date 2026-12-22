@@ -14,7 +14,6 @@ import type { JobOutcome } from '../../shared/trigger.ts'
 import type { WatchdogControl } from './client.ts'
 import { TOOL_PROMPTS } from '../tool-prompts.ts'
 import type {
-  WatchdogCheckReport,
   WatchdogCreateResult,
   WatchdogJobRow,
   WatchdogStatus,
@@ -42,7 +41,7 @@ export function watchdogTools(service: WatchdogControl): DshToolDefinition[] {
         type: 'object',
         properties: {
           name: { type: 'string', description: '可选：任务名（job 目录名）；给出时输出该任务的详情' },
-          workspace: { type: 'string', description: '可选：工作区绝对路径；同名任务出现在多个工作区时用它指定' },
+          workspace: { type: 'string', description: '可选：已启用工作区的绝对路径；只返回该工作区的任务与运行状态。不传时返回所有已启用工作区；停用或未知的工作区会报错' },
         },
         additionalProperties: false,
       },
@@ -51,43 +50,46 @@ export function watchdogTools(service: WatchdogControl): DshToolDefinition[] {
         const input = recordOf(args)
         const name = stringArg(input, 'name')
         const workspace = stringArg(input, 'workspace')
-        if (name === undefined) {
-          const [rows, status] = await Promise.all([service.list(), service.status()])
-          const errors = readErrorBlock(status)
-          if (rows.length === 0) {
-            return errors ?? '还没有配置任何脚本任务。在 <工作区>/.lemon/jobs/<名字>/job.yml 里添加，或先用 lemon_work_job_create 创建。'
-          }
-          const body = rows.map(formatJobRow).join('\n')
-          return errors === null ? body : `${errors}\n\n${body}`
+        let rows: WatchdogJobRow[]
+        let status: WatchdogStatus
+        try {
+          [rows, status] = await Promise.all([service.list(), service.status()])
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          if (name !== undefined) throw new Error(`无法读取脚本任务 ${name}：${reason}`)
+          // 后台进程连不上时不能伪装成“没有任务”，也不能只抛一条原始错误让模型无法判断健康状态。
+          return [
+            '后台进程：不可用（未连接或未能启动）',
+            '调度器：状态未知',
+            '任务：状态未知',
+            `原因：${reason}`,
+            '脚本任务定义未被修改；请先确认后台调度进程能正常启动，再重试 lemon_work_job_list。',
+          ].join('\n')
         }
-        const [rows, status] = await Promise.all([service.list(), service.status()])
+        if (workspace !== undefined && !status.workspaces.some((item) => item.workspace === workspace)) {
+          throw new Error(`没有找到已启用的工作区：${workspace}。请在 Super Lemon 面板顶部的工作区菜单或设置 →「工作区」里确认它存在，并打开它的启用开关；已从 DSH 移除的工作区需要先重新添加。`)
+        }
+        if (name === undefined) {
+          const scopedRows = workspace === undefined ? rows : rows.filter((row) => row.workspace === workspace)
+          const scopedStatus = workspace === undefined ? status : {
+            ...status,
+            workspaces: status.workspaces.filter((item) => item.workspace === workspace),
+            running: status.running.filter((item) => item.workspace === workspace),
+          }
+          const summary = formatStatus(scopedStatus, scopedRows)
+          const body = scopedRows.length === 0
+            ? workspace === undefined
+              ? '还没有配置任何脚本任务。在 <工作区>/.lemon/jobs/<名字>/job.yml 里添加，或先用 lemon_work_job_create 创建。'
+              : `工作区 ${workspace} 下还没有配置任何脚本任务。`
+            : scopedRows.map(formatJobRow).join('\n')
+          return `${summary}\n\n${body}`
+        }
         const row = rows.find((candidate) => candidate.name === name && (workspace === undefined || candidate.workspace === workspace))
         if (row === undefined) {
           const errors = readErrorBlock(status)
           throw new Error(`没有名为 ${name} 的任务${errors === null ? '' : `\n${errors}`}`)
         }
         return formatJobDetail(row)
-      },
-    },
-    {
-      name: 'lemon_work_job_status',
-      description: TOOL_PROMPTS.lemon_work_job_status,
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: { schema: { type: 'string' }, render: (_args, value) => text(String(value)) },
-      execute: async () => {
-        const status = await service.status()
-        const rows = await service.list()
-        return formatStatus(status, rows)
-      },
-    },
-    {
-      name: 'lemon_work_job_check',
-      description: TOOL_PROMPTS.lemon_work_job_check,
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: { schema: { type: 'string' }, render: (_args, value) => text(String(value)) },
-      execute: async () => {
-        const [report, status] = await Promise.all([service.check(), service.status()])
-        return formatCheck(report, status)
       },
     },
     {
@@ -388,23 +390,6 @@ function readErrorBlock(status: WatchdogStatus): string | null {
   const errors = status.workspaces.flatMap((workspace) => workspace.error === null ? [] : [workspace.error])
   if (errors.length === 0) return null
   return ['有些工作区的脚本任务读不到：', ...errors.map((error) => `- ${error}`)].join('\n')
-}
-
-function formatCheck(report: WatchdogCheckReport, status?: WatchdogStatus): string {
-  const errors = status === undefined ? null : readErrorBlock(status)
-  if (report.total === 0) return errors ?? '还没有配置任何脚本任务。'
-  const lines: string[] = []
-  if (errors !== null) lines.push(errors, '')
-  lines.push(`检查了 ${report.total} 个任务：${report.ok} 个正常，${report.problems.length} 个有问题`)
-  if (report.problems.length > 0) {
-    lines.push('有问题：')
-    for (const entry of report.problems) {
-      lines.push(`- ${entry.name}（${entry.workspace}）`)
-      for (const problem of entry.problems) lines.push(`  - ${problem}`)
-    }
-  }
-  if (report.ok > 0) lines.push('正常：见 lemon_work_job_list 的任务列表。')
-  return lines.join('\n')
 }
 
 function onLabel(on: 'success' | 'failure' | 'any'): string {

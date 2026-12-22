@@ -2,15 +2,15 @@
 
 先看三处，多数问题在这一步就能定位：
 
-1. 状态：`lemon_work_worker_list` / `lemon_work_job_list`。看 `enabled`、`下一个运行时间`、`problems`。
-2. 定义：`lemon_work_worker_check` / `lemon_work_job_check`。看它在解析、cron、命令、上游名字上有没有报错。
+1. 状态：`lemon_work_worker_list` / `lemon_work_job_list`。看 `enabled`、下次运行时间、运行中任务和上次结果。
+2. 定义和问题：同样看 `lemon_work_worker_list` / `lemon_work_job_list`。不带 `name` 时会直接列出问题及原因；Worker 分定义问题和最近运行问题，健康摘要明确显示“未发现问题”；job 看配置问题，若后台调度进程不可用则显示状态未知及原因，需先修复后台进程。重点看解析、cron、命令、上游名字有没有报错。
 3. 最近一次：Worker 用 `lemon_work_worker_run_history("<name>")`，job 用 `lemon_work_job_logs("<name>")`；产物用 `lemon_work_worker_deliverables("<name>")`。
 
 然后按症状对下表。表里的路径都在工作区下：
 
 | 症状 | 先查 |
 |---|---|
-| 建好后从没跑过 | 是否 `enabled: false`；`check` 有没有问题；宿主是否连着；`schedule` 是否为空 |
+| 建好后从没跑过 | 是否 `enabled: false`；列表里有没有问题；宿主是否连着；`schedule` 是否为空 |
 | 到点了但这一轮没跑 | 并发是否满、上一次是否还没结束、可用内存是否低于阈值 |
 | 跑了，但没有预期产物 | 先确认这个 Worker 本来就该产出文件；再看约定路径、是不是只写了中间文件；只有约定用交付物清单时，才查 report.deliverables |
 | 模型说失败了，结果却记成功 | 是否约定了 report 的 failure / question；没有 report 时正常结束统一记 success，文字里的“失败”不改变 outcome |
@@ -25,7 +25,7 @@
 ## 没跑
 
 - **停用**：`enabled: false` 时不会按计划跑，只能手动 `run`。这是创建后试跑阶段的正常状态，别忘了改回来。
-- **定义有问题**：`check` 会列出问题，有问题的任务不会运行。最常见的是 cron 段数不对、`command` 找不对应程序、`worker_done.after` 写错、`job_done.after` 指向自己。
+- **定义有问题**：`lemon_work_worker_list` / `lemon_work_job_list` 会列出问题，有问题的任务不会运行。最常见的是 cron 段数不对、`command` 找不对应程序、`worker_done.after` 写错、`job_done.after` 指向自己。
 - **`schedule` 为空**：Worker 允许留空，含义是“只手动运行”；job 的 `cron` 留空是配置错误。
 - **没有宿主**：Worker 的调度由插件在宿主里执行；最后一个宿主断开约 30 秒后 daemon 退出。机器上没有任何宿主连着时，到点也不会跑。job 也一样，daemon 不在就没有调度。
 - **被挡下**：全局并发满了（默认 2）、这个任务上一次还没结束、可用内存低于阈值。`cron` 被挡下时这一轮直接丢掉，不补；`file-change` 和上游触发会留着下一轮再试。
@@ -56,7 +56,7 @@
 
 ## 链式没接上
 
-- `worker_done.after` 写错时，`worker check` 会报“找不到上游 Worker”；`job_done.after` 不会校验，写错就是永远等，用 `job_list` 核对上游名字。
+- `worker_done.after` 写错时，`lemon_work_worker_list` 会报“找不到上游 Worker”；`job_done.after` 不会校验，写错就是永远等，用 `lemon_work_job_list` 核对上游名字。
 - `worker-done` 的 `success` 包含上游的 `no_work`；`job-done` 的 `failure` 不包含 `timeout`，要超时也接住就写 `on: [failure, timeout]`。
 - 上游从没成功过：第一次只建基线，不补历史。先手动把上游跑成功一次。
 - 两次探测之间上游跑了多次，只处理最新的一条匹配，更早的不补；需要每一条都处理，就不要用链式触发。

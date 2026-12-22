@@ -45,6 +45,7 @@ test('LemonMemoryService 标记了全部 Remote 方法', () => {
       'saveContext',
       'saveStatic',
       'searchEntries',
+      'setWorkspaceActivation',
       'status',
       'tokenDebug',
       'unlinkRecord',
@@ -164,14 +165,16 @@ test('selectWorkspaceOption：显式 id 优先，其次第一个有记忆库的'
     title: id,
     root: `/tmp/${id}`,
   })
-  const none: LemonMemoryWorkspaceOption = { workspace: workspace('none'), memoryRoot: null }
+  const none: LemonMemoryWorkspaceOption = { workspace: workspace('none'), memoryRoot: null, activation: 'unconfigured' }
   const project: LemonMemoryWorkspaceOption = {
     workspace: workspace('project'),
     memoryRoot: '/tmp/project/.lemon/memory',
+    activation: 'enabled',
   }
   const other: LemonMemoryWorkspaceOption = {
     workspace: workspace('other'),
     memoryRoot: '/tmp/other/.lemon/memory',
+    activation: 'enabled',
   }
   const options = [none, project, other]
 

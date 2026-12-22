@@ -10,6 +10,7 @@
 
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { LemonRetrievalRun } from '../../shared/retrieval.ts'
+import type { LemonWorkspaceActivationResult } from '../../shared/workspace-activation.ts'
 import type { DshModelCatalog } from '../../shared/model-catalog.ts'
 import type {
   LemonMemoryEntryDetail,
@@ -58,6 +59,7 @@ export interface LemonMemoryClient {
   saveStatic(input: LemonMemoryStaticSettings): Promise<LemonMemorySaveStaticResult>
   workspaces(): Promise<LemonMemoryWorkspaceOverview[]>
   status(): Promise<LemonMemoryStatus>
+  setWorkspaceActivation(workspaceId: string, enabled: boolean): Promise<LemonWorkspaceActivationResult>
   tokenDebug(sessionId: string): Promise<LemonTokenDebugResult | null>
   retrievalStatus(): Promise<LemonRetrievalRun | null>
   retrievalRuns(): Promise<LemonRetrievalRun[]>
@@ -84,6 +86,10 @@ export interface LemonMemoryRemote {
   ): Promise<RemoteResult<LemonMemoryContextSettings>>
   saveStatic(input: LemonMemoryStaticSettings): Promise<RemoteResult<LemonMemorySaveStaticResult>>
   workspaces(): Promise<RemoteResult<LemonMemoryWorkspaceOverview[]>>
+  setWorkspaceActivation(
+    workspaceId: string,
+    enabled: boolean,
+  ): Promise<RemoteResult<LemonWorkspaceActivationResult>>
   status(workspaceId?: string): Promise<RemoteResult<LemonMemoryStatus>>
   tokenDebug(sessionId: string): Promise<RemoteResult<LemonTokenDebugResult | null>>
   retrievalStatus(): Promise<RemoteResult<LemonRetrievalRun | null>>
@@ -158,6 +164,8 @@ export function createLemonMemoryClient(
     },
     saveStatic: async (input) => unwrapRemote(requireRemote().saveStatic(input)),
     workspaces: async () => unwrapRemote(requireRemote().workspaces()),
+    setWorkspaceActivation: async (workspaceId, enabled) =>
+      unwrapRemote(requireRemote().setWorkspaceActivation(workspaceId, enabled)),
     // 用 async 包一层：remote 未挂载时抛错会变成 rejected promise，而不是同步异常。
     status: async () => unwrapRemote(requireRemote().status(getWorkspaceId())),
     tokenDebug: async (sessionId) => unwrapRemote(requireRemote().tokenDebug(sessionId)),

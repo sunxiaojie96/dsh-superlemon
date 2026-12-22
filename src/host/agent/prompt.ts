@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { DshAgentServices } from './contracts.ts'
 import { DEFAULT_MEMORY_DIR } from '../memory/layout.ts'
 import type { MemoryToolMode } from '../../shared/settings.ts'
-import { hasMemorySync } from './workspace.ts'
+import { isMemoryActiveForAgent } from './workspace.ts'
 import { isLemonWorker, lemonWorkerMemoryMode } from '../worker/marker.ts'
 import { MEMORY_POLICY, MEMORY_READ_POLICY } from '../prompts.ts'
 
@@ -48,8 +48,8 @@ export function registerMemoryPrompt(
         name: MEMORY_PROMPT_SECTION,
         order: MEMORY_PROMPT_ORDER,
         text: (context) => {
-          const cwd = context.agent?.session.header.cwd
-          if (cwd !== undefined && !hasMemorySync(cwd, memoryDir)) return ''
+          // 未启用（或已停用）的工作区不向模型说明插件能力；无 agent 的诊断拼装保留原文。
+          if (context.agent !== undefined && !isMemoryActiveForAgent(context.agent, memoryDir)) return ''
           return memoryPolicyForAgent(context.agent, mode)
         },
       }),

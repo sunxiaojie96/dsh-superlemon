@@ -53,7 +53,7 @@ timeout_minutes: 30
 | `task_file` | string | `task.md` | 一般不改 |
 | `skills_dir` | string | `skills` | 一般不改 |
 
-未知字段会被忽略，不会报错；拼写错误会静默失效，改完用 `lemon_work_worker_check` 确认。
+未知字段会被忽略，不会报错；拼写错误会静默失效，改完用 `lemon_work_worker_list` 确认。
 
 ### 头像
 
@@ -155,7 +155,7 @@ worker_done:
 - 第一次只建基线，不补跑上游历史运行。
 - 两个 tick 之间上游跑了多次，只取最新一条匹配结果。
 - 上游运行结束写 `runs.jsonl`，下游在 Worker tick（约 20 秒）内发现。
-- 上游必须存在，否则 `lemon_work_worker_check` 会报问题，任务不可运行。
+- 上游必须存在，否则 `lemon_work_worker_list` 会报问题，任务不可运行。
 
 ### job-done
 
@@ -292,8 +292,7 @@ conversation:
 ## 校验和排错
 
 ```text
-lemon_work_worker_list      # Worker 列表和状态：启用、触发、运行中、上次结果；给 name 看完整定义
-lemon_work_worker_check     # 定义问题和最近的运行问题（定义 / 运行 两类）
+lemon_work_worker_list      # 列表、状态和问题详情（定义 / 运行 两类）；给 name 看完整定义
 lemon_work_worker_run_history      # 最近运行记录
 ```
 

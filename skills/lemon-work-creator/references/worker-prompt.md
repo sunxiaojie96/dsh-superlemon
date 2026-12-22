@@ -222,7 +222,7 @@
 | `lemon_work_worker_deliverables` | 依赖其它 Worker 交付的文件 | 上游是谁，拿到清单后自己读实际文件，不信摘要代替内容 |
 | `lemon_work_worker_wake` | 仅 self-wake | 何时安排、何时不安排、after_seconds/after_worker 的参数 |
 | `lemon_work_worker_run_history` | 排查自己上次运行 | 看 outcome、summary/最终回复、note、input；不代替对实际情况的检查 |
-| `lemon_work_worker_check` | 创建/修改定义后 | 先看 problems，再上线 |
+| `lemon_work_worker_list` | 创建/修改定义后 | 先看定义问题和最近运行问题，再上线 |
 
 约定了 report 时，`status` 只有四种：`done` / `no_work` / `failure` / `question`。不要把“没跑完”“没权限”“被卡住”写成 `done`。在 `Worker.md` 里写清：
 

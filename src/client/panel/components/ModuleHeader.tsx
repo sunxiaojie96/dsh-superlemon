@@ -41,11 +41,10 @@ export function ModuleHeader({
         <button
           type="button"
           className="dmp-module-action"
-          aria-label={t('module.settings')}
-          title={t('module.settings')}
           onClick={onSettings}
         >
           <Settings size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>{t('module.settings')}</span>
         </button>
       </div>
     </header>

@@ -51,6 +51,7 @@ export interface WatchdogControl {
   createJob(input: WatchdogCreateInput): Promise<WatchdogCreateResult>
   deleteJob(name: string, workspace: string): Promise<WatchdogDeleteResult>
   daemon(): Promise<WatchdogDaemonView>
+  isWorkspaceAllowed(workspace: string): boolean
   isSchedulerLeader(): boolean
   start(): void
   stop(): void
@@ -67,6 +68,8 @@ export interface WatchdogClientOptions {
   paths?: WatchdogRuntimePaths
   /** 测试用：覆盖客户端构建标记，模拟“新插件配旧 daemon”。 */
   build?: string
+  /** 工作区级启用校验：传了就必须放行，否则拒绝该工作区的全部控制操作。 */
+  allowWorkspace?: (workspace: string) => boolean
 }
 
 interface Pending {
@@ -186,7 +189,23 @@ export class WatchdogClient implements WatchdogControl {
   }
 
   async list(): Promise<WatchdogJobRow[]> {
-    return this.request<WatchdogJobRow[]>('jobs.list')
+    const rows = await this.request<WatchdogJobRow[]>('jobs.list')
+    return rows.filter((row) => this.allowsWorkspace(row.workspace))
+  }
+
+  /** 服务端兜底：即使模型绕过工具可见性，也不能对停用工作区执行管理操作。 */
+  private allowsWorkspace(workspace: string): boolean {
+    return this.options.allowWorkspace?.(workspace) ?? true
+  }
+
+  isWorkspaceAllowed(workspace: string): boolean {
+    return this.allowsWorkspace(workspace)
+  }
+
+  private assertAllowsWorkspace(workspace: string): void {
+    if (!this.allowsWorkspace(workspace)) {
+      throw new Error('WORKSPACE_DISABLED: 当前工作区未启用 Super Lemon，不能管理或运行其中的脚本任务')
+    }
   }
 
   async check(): Promise<WatchdogCheckReport> {
@@ -194,10 +213,17 @@ export class WatchdogClient implements WatchdogControl {
   }
 
   async runManual(name: string, workspace?: string): Promise<WatchdogRunResult> {
+    if (workspace !== undefined) this.assertAllowsWorkspace(workspace)
+    else {
+      // 未显式指定时只允许命中已启用工作区里的同名任务；停用工作区的任务不在这份列表里。
+      const allowed = (await this.list()).some((row) => row.name === name)
+      if (!allowed) throw new Error('WORKSPACE_DISABLED: 当前工作区未启用 Super Lemon，不能运行其中的脚本任务')
+    }
     return this.request<WatchdogRunResult>('job.run', { name, workspace })
   }
 
   async stopJob(name: string, workspace?: string): Promise<WatchdogStopResult> {
+    if (workspace !== undefined) this.assertAllowsWorkspace(workspace)
     return this.request<WatchdogStopResult>('job.stop', { name, workspace })
   }
 
@@ -207,18 +233,26 @@ export class WatchdogClient implements WatchdogControl {
   }
 
   async logsDetail(name: string, workspace?: string, lines = 50): Promise<WatchdogLogsResult> {
+    if (workspace !== undefined) this.assertAllowsWorkspace(workspace)
     return this.request<WatchdogLogsResult>('job.logs', { name, workspace, lines })
   }
 
   async setJobEnabled(name: string, workspace: string, enabled: boolean): Promise<WatchdogJobRow> {
+    this.assertAllowsWorkspace(workspace)
     return this.request<WatchdogJobRow>('job.setEnabled', { name, workspace, enabled })
   }
 
   async createJob(input: WatchdogCreateInput): Promise<WatchdogCreateResult> {
-    return this.request<WatchdogCreateResult>('job.create', { input })
+    if (input.workspace !== undefined) this.assertAllowsWorkspace(input.workspace)
+    const result = await this.request<WatchdogCreateResult>('job.create', { input })
+    if (!this.allowsWorkspace(result.workspace)) {
+      throw new Error('WORKSPACE_DISABLED: 当前工作区未启用 Super Lemon，不能创建脚本任务')
+    }
+    return result
   }
 
   async deleteJob(name: string, workspace: string): Promise<WatchdogDeleteResult> {
+    this.assertAllowsWorkspace(workspace)
     return this.request<WatchdogDeleteResult>('job.delete', { name, workspace })
   }
 
@@ -575,6 +609,16 @@ export class WatchdogClient implements WatchdogControl {
     this.stopPusher()
     this.pushTimer = setInterval(() => this.pushWorkspaces(), PUSH_INTERVAL_MS)
     this.pushTimer.unref?.()
+  }
+
+  /** 启用状态变化后立刻把新的工作区集合送给调度器，不等 30 秒周期。 */
+  refreshWorkspaces(): void {
+    if (this.stopped) return
+    if (this.state !== 'connected') {
+      // 尚未连上：hello 会读取最新的 options.workspaces()。
+      return
+    }
+    this.scheduleWorkspacePush(0)
   }
 
   private scheduleWorkspacePush(delayMs: number): void {

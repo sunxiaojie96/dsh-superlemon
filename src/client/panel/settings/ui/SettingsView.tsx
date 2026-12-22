@@ -1,4 +1,4 @@
-/** 设置页：Agent 工具、首轮信息注入、检索模式、对话检索注入四组。左说明、右控件，组标题在卡片外。 */
+/** 设置页：工作区、Agent 工具、首轮信息注入、检索模式、对话检索注入。左说明、右控件，组标题在卡片外。 */
 
 import { useEffect, useState } from 'react'
 import {
@@ -7,6 +7,7 @@ import {
   Ban,
   Cpu,
   Eye,
+  FolderCog,
   LoaderCircle,
   PencilLine,
   RotateCcw,
@@ -37,6 +38,7 @@ import {
 } from '../../../../shared/settings.ts'
 import { useSettings } from '../data/useSettings.ts'
 import { clampBudget, clampDedupeWindow } from '../model.ts'
+import { WorkspacePicker } from '../../components/WorkspacePicker.tsx'
 import {
   ChipToggle,
   Segmented,
@@ -52,6 +54,10 @@ interface SettingsViewProps {
   t: (key: string) => string
   onBack: () => void
   modelCatalog?: DshModelCatalogClient | undefined
+  /** 当前查看的工作区；设置页和标题栏共用同一个选择状态。 */
+  workspaceId?: string | undefined
+  workspaceTitle?: string | undefined
+  onWorkspaceChange: (id: string, title: string) => void
 }
 
 const LAYERS = ['user', 'loops', 'knowledge', 'records'] as const
@@ -94,7 +100,15 @@ function clampTimeoutSeconds(value: number): number {
   )
 }
 
-export function SettingsView({ memory, t, onBack, modelCatalog }: SettingsViewProps) {
+export function SettingsView({
+  memory,
+  t,
+  onBack,
+  modelCatalog,
+  workspaceId,
+  workspaceTitle,
+  onWorkspaceChange,
+}: SettingsViewProps) {
   const settings = useSettings(memory)
   const { draft, saved } = settings
   const busy = settings.status === 'saving' || settings.status === 'restarting'
@@ -275,6 +289,28 @@ export function SettingsView({ memory, t, onBack, modelCatalog }: SettingsViewPr
               </button>
             </div>
           ) : null}
+
+          <SettingGroup
+            title={t('settings.group.workspace')}
+            hint={t('settings.group.workspace.hint')}
+            icon={FolderCog}
+          >
+            <SettingRow
+              className="dmp-set-row-workspace"
+              title={t('settings.workspace.title')}
+              hint={t('settings.workspace.hint')}
+              control={
+                <WorkspacePicker
+                  t={t}
+                  memory={memory}
+                  workspaceId={workspaceId}
+                  workspaceTitle={workspaceTitle}
+                  onChange={onWorkspaceChange}
+                  variant="settings"
+                />
+              }
+            />
+          </SettingGroup>
 
           <SettingGroup
             title={t('settings.group.tools')}

@@ -153,6 +153,7 @@ export function conversationFromInput(
 const MEMORY_READ = [
   'lemon_memory_search',
   'lemon_memory_get',
+  'lemon_memory_list',
   'lemon_open_loops_focus',
 ] as const
 

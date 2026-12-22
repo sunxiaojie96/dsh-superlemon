@@ -137,8 +137,10 @@ interface RunningJob {
   log: string
   /** 进程是否真的起来了；engine 用它决定事件是否消费。 */
   started: boolean
-  /** 用户手动停止：进程收尾后落 interrupted。 */
+  /** 用户手动停止或工作区停用：进程收尾后落 interrupted。 */
   canceled?: boolean
+  /** 取消原因，写进运行记录与台账。 */
+  cancelNote?: string
   /** 子进程句柄；stop() 用它杀进程组。 */
   child?: ChildProcess
 }
@@ -350,8 +352,63 @@ export class WatchdogScheduler {
     const running = this.running.get(key)
     if (running === undefined) throw new Error(`任务 ${name} 没有在运行`)
     running.canceled = true
+    running.cancelNote = '用户手动停止'
     if (running.child !== undefined) killChild(running.child)
     return { name, runId: running.runId }
+  }
+
+  /**
+   * 工作区被停用：取消该工作区正在跑的任务，并把重启后遗留的进程一并停掉。
+   * 调用时条目还在（随后 reload 才移除），这样同步落盘的状态有地方可写；
+   * 活着的子进程在异步退出后由 finishJob 用 running.runtimeDir 补写最终结果。
+   */
+  cancelWorkspace(workspace: string, note = '所属工作区已停用'): void {
+    for (const running of this.running.values()) {
+      if (running.workspace !== workspace) continue
+      running.canceled = true
+      running.cancelNote = note
+      if (running.child !== undefined) killChild(running.child)
+    }
+    for (const [key, recovered] of [...this.recovered.entries()]) {
+      if (recovered.workspace !== workspace) continue
+      try {
+        if (process.platform !== 'win32') process.kill(-recovered.pid, 'SIGKILL')
+        else process.kill(recovered.pid, 'SIGKILL')
+      } catch {
+        try {
+          process.kill(recovered.pid, 'SIGKILL')
+        } catch {
+          // 已经退出。
+        }
+      }
+      this.recovered.delete(key)
+      const entry = this.entries.get(workspace)
+      if (entry === undefined) continue
+      const state = this.stateOf(workspace)
+      const record = state.jobs[recovered.name]
+      if (record !== undefined && record.active?.runId === recovered.runId) {
+        record.active = null
+        record.lastOutcome = 'interrupted'
+        record.lastNote = note
+        this.saveState(workspace)
+      }
+      appendLedger(entry.runtimeDir, dateKey(recovered.startedAt), {
+        ts: new Date().toISOString(),
+        kind: 'script',
+        workspace,
+        job: recovered.name,
+        runId: recovered.runId,
+        trigger: recovered.trigger ?? 'cron',
+        triggerKey: null,
+        triggerVersion: null,
+        outcome: 'interrupted',
+        durationMs: Math.max(0, Date.now() - recovered.startedAt.getTime()),
+        exitCode: null,
+        signal: 'SIGKILL',
+        log: recovered.log,
+        note,
+      })
+    }
   }
 
   /** 某个任务最近一次运行的日志尾部。 */
@@ -832,7 +889,7 @@ export class WatchdogScheduler {
     execution.promise
       .then((result) => {
         if (running.canceled === true) {
-          this.finishJob(running, { ...result, outcome: 'interrupted', note: '用户手动停止' })
+          this.finishJob(running, { ...result, outcome: 'interrupted', note: running.cancelNote ?? '用户手动停止' })
           return
         }
         this.finishJob(running, result)
@@ -858,7 +915,7 @@ export class WatchdogScheduler {
     record.lastDurationMs = result.durationMs
     record.active = null
     state.jobs[running.job.name] = record
-    this.saveState(running.workspace)
+    this.saveState(running.workspace, running.runtimeDir)
 
     appendLedger(running.runtimeDir, dateKey(running.startedAt), {
       ts: new Date().toISOString(),
@@ -977,20 +1034,22 @@ export class WatchdogScheduler {
     if (changed) this.saveState(entry.workspace)
   }
 
-  private stateOf(workspace: string): WatchdogState {
+  private stateOf(workspace: string, runtimeDir?: string): WatchdogState {
     let state = this.states.get(workspace)
     if (state === undefined) {
       const entry = this.entries.get(workspace)
-      state = entry === undefined ? emptyStateValue() : readState(entry.runtimeDir)
+      const dir = entry?.runtimeDir ?? runtimeDir
+      state = dir === undefined ? emptyStateValue() : readState(dir)
       this.states.set(workspace, state)
     }
     return state
   }
 
-  private saveState(workspace: string): void {
+  private saveState(workspace: string, runtimeDir?: string): void {
     const entry = this.entries.get(workspace)
-    if (entry === undefined) return
-    writeState(entry.runtimeDir, this.stateOf(workspace))
+    const dir = entry?.runtimeDir ?? runtimeDir
+    if (dir === undefined) return
+    writeState(dir, this.stateOf(workspace, dir))
   }
 
   private isRunning(workspace: string, name: string): boolean {

@@ -135,11 +135,7 @@ note 写这次看到什么、为什么还没推进、下次要做什么；会追
 必须带 id、version 和 conclusion；conclusion 写最终结论和为什么结束，不要只写“结束了”，它会写进日记录。title/date/at 可选。如果结论已写入日记录但删除条目失败，会返回错误并说明记录已写入，避免结论丢失。`,
 
   lemon_work_job_list:
-    '查看当前工作区配置的脚本任务（job）：触发方式、下次运行/监听路径、上次结果和配置问题。给 name 时输出单个任务的详情。定义在 <工作区>/.lemon/jobs/<名字>/job.yml，只读。',
-  lemon_work_job_status:
-    '脚本任务调度器状态：后台调度进程是否连上、是否启用、任务总数和问题数、运行中的任务和最近一次检查。',
-  lemon_work_job_check:
-    '检查所有脚本任务的定义：job.yml 能否解析、cron 是否合法、命令能否找到、超时是否合法；只读，不执行命令。返回有问题的任务列表。',
+    '查看脚本任务（job）和调度状态：后台调度进程、调度器启停、最近一次检查、运行中的任务，以及每个任务的触发方式、下次运行/监听路径、上次结果和配置问题。有配置问题时直接列出原因；后台进程不可用时明确说明原因和状态未知，不伪装成没有任务；给 name 时输出单个任务的详情；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的任务。定义在 <工作区>/.lemon/jobs/<名字>/job.yml，只读。',
   lemon_work_job_create:
     '按规范创建一个脚本任务：生成 <工作区>/.lemon/jobs/<name>/job.yml，默认同时生成 run.sh 模板并让 command 指向它。只创建，不修改和删除任务；创建后请在任务目录里写脚本并测试。',
   lemon_work_job_run:
@@ -150,9 +146,7 @@ note 写这次看到什么、为什么还没推进、下次要做什么；会追
     '查看任务最近一次运行的日志尾部。',
 
   lemon_work_worker_list:
-    '查看 AI Worker 的列表和状态：每个 Worker 的启用/停用、触发方式、上次结果、是否正在运行、问题（定义和最近运行），以及调度器本身是否启用。给 name 时输出单个 Worker 的完整定义（模型、执行空间、记忆、权限、超时、会话复用等）。定义在 <工作区>/.lemon/workers/<名字>/worker.yml，只读。',
-  lemon_work_worker_check:
-    '校验所有 Worker 的定义和最近运行记录并列出问题；不运行任何 Task。',
+    '查看 AI Worker 的列表、状态和问题诊断：每个 Worker 的启用/停用、触发方式、上次结果、是否正在运行，以及定义问题和最近运行问题的详细原因；未发现问题时明确显示“未发现问题”；不运行任何 Task。给 name 时输出单个 Worker 的完整定义（模型、执行空间、记忆、权限、超时、会话复用等）；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的 Worker。定义在 <工作区>/.lemon/workers/<名字>/worker.yml，只读。',
   lemon_work_worker_create:
     '创建一个新的 Worker 目录，生成带注释的 worker.yml、系统提示词 Worker.md、任务 task.md 和 skills/。创建后按需修改这些文件；不要覆盖已有目录。',
   lemon_work_worker_delete:

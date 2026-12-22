@@ -50,7 +50,7 @@ export function workerTools(service: WorkerService): DshToolDefinition[] {
         type: 'object',
         properties: {
           name: { type: 'string', description: '可选：Worker 名（目录名）；给出时输出该 Worker 的完整定义' },
-          workspace: { type: 'string', description: '可选：工作区绝对路径' },
+          workspace: { type: 'string', description: '可选：已启用工作区的绝对路径；只返回该工作区的 Worker。不传时返回所有已启用工作区；停用或未知的工作区会报错' },
         },
         additionalProperties: false,
       },
@@ -62,28 +62,27 @@ export function workerTools(service: WorkerService): DshToolDefinition[] {
         const status = service.status()
         const rows = service.list()
         const starts = runningStarts(status)
+        if (workspace !== undefined && !service.hasWorkspace(workspace)) {
+          throw new Error(`没有找到已启用的工作区：${workspace}。请在 Super Lemon 面板顶部的工作区菜单或设置 →「工作区」里确认它存在，并打开它的启用开关；已从 DSH 移除的工作区需要先重新添加。`)
+        }
         if (name !== undefined) {
           const row = rows.find((candidate) => candidate.name === name && (workspace === undefined || candidate.workspace === workspace))
           if (row === undefined) throw new Error(`没有名为 ${name} 的 Worker`)
           return formatWorkerDetail(row, starts.get(workerKey(row)))
         }
-        return formatWorkerList(status, rows, starts)
-      },
-    },
-    {
-      name: 'lemon_work_worker_check',
-      description: TOOL_PROMPTS.lemon_work_worker_check,
-      parameters: {
-        type: 'object',
-        properties: { workspace: { type: 'string', description: '可选：只检查某个工作区' } },
-        additionalProperties: false,
-      },
-      output: { schema: { type: 'string' }, render: (_args, value) => text(String(value)) },
-      execute: async (args) => {
-        const input = recordOf(args)
-        const workspace = stringArg(input, 'workspace')
+        const scopedRows = workspace === undefined ? rows : rows.filter((row) => row.workspace === workspace)
+        if (workspace !== undefined && scopedRows.length === 0) {
+          return `工作区 ${workspace} 下没有配置任何 Worker。`
+        }
+        if (scopedRows.length === 0) return formatWorkerList(status, scopedRows, starts, service.check())
         const report = service.check()
-        return formatCheck(report, workspace)
+        const scopedKeys = new Set(scopedRows.map(workerKey))
+        const problems = report.problems.filter((item) => scopedKeys.has(workerKey(item)))
+        return formatWorkerList(status, scopedRows, starts, {
+          total: scopedRows.length,
+          ok: scopedRows.length - problems.length,
+          problems,
+        })
       },
     },
     {
@@ -365,32 +364,44 @@ export function workerWakeTool(service: Pick<WorkerService, 'wake'>): DshToolDef
 }
 
 /** 列表里的一行：启用/触发/运行或上次结果/问题/下次时间。 */
-export function formatWorkerRow(row: WorkerRow, startedAt?: string): string {
+export function formatWorkerRow(row: WorkerRow, startedAt?: string, problemCount: number = row.problems.length): string {
   const parts = [
     row.enabled ? row.name : `${row.name}（已停用）`,
     triggerText(row),
     row.running ? runningText(startedAt) : lastLine(row),
-    row.problems.length > 0 ? `问题 ${row.problems.length}` : '',
+    problemCount > 0 ? `问题 ${problemCount}` : '',
     row.nextRunAt === null ? '' : `下次 ${localTime(row.nextRunAt)}`,
   ].filter((part) => part !== '')
   return parts.join(' · ')
 }
 
-export function formatWorkerList(status: WorkerStatus, rows: readonly WorkerRow[], starts: Map<string, string>): string {
+export function formatWorkerList(
+  status: WorkerStatus,
+  rows: readonly WorkerRow[],
+  starts: Map<string, string>,
+  report: WorkerCheckReport,
+): string {
   if (rows.length === 0) return '还没有配置任何 Worker。先建一个：<工作区>/.lemon/workers/<名字>/worker.yml。'
   const running = rows.filter((row) => row.running).length
   const summary = [
     `共 ${rows.length} 个 Worker`,
     `运行中 ${running}`,
-    status.problems === 0 ? '' : `${status.problems} 个有问题`,
-  ].filter((part) => part !== '')
+    report.problems.length === 0 ? '未发现问题' : `${report.problems.length} 个有问题`,
+  ]
   const lines = [
     `Worker 调度：${status.enabled ? '已启用' : '已停用（不会按计划运行）'}${status.started ? '' : ' · 调度器未启动'}`,
     summary.join(' · '),
     '',
   ]
-  for (const row of rows) lines.push(formatWorkerRow(row, starts.get(workerKey(row))))
-  if (status.problems > 0) lines.push('', '定义问题用 lemon_work_worker_check 查看；运行失败看 lemon_work_worker_run_history。')
+  const problemCounts = new Map(report.problems.map((item) => [workerKey(item), item.problems.length]))
+  for (const row of rows) lines.push(formatWorkerRow(row, starts.get(workerKey(row)), problemCounts.get(workerKey(row)) ?? 0))
+  if (report.problems.length > 0) {
+    lines.push('', '需要处理的问题：')
+    for (const entry of report.problems) {
+      lines.push(`- ${entry.workspace}/${entry.name}`)
+      for (const problem of entry.problems) lines.push(indent(`${kindText(problem.kind)}：${problem.message}`))
+    }
+  }
   return lines.join('\n')
 }
 
@@ -452,18 +463,6 @@ export function formatWorkerDetail(row: WorkerRow, startedAt?: string): string {
 function modelText(row: WorkerRow): string {
   const model = row.model === null ? '默认模型' : `${row.model.provider}/${row.model.model}`
   return row.agentPreset === '' ? model : `${model} · 预设 ${row.agentPreset}`
-}
-
-export function formatCheck(report: WorkerCheckReport, workspace?: string): string {
-  const problems = workspace === undefined ? report.problems : report.problems.filter((item) => item.workspace === workspace)
-  if (report.total === 0) return '还没有配置任何 Worker。'
-  if (problems.length === 0) return `检查通过：${report.total} 个 Worker，未发现问题。`
-  const lines = [`共 ${report.total} 个 Worker，${report.ok} 个正常，${problems.length} 个有问题：`]
-  for (const item of problems) {
-    lines.push(`- ${item.workspace}/${item.name}`)
-    for (const problem of item.problems) lines.push(indent(`${kindText(problem.kind)}：${problem.message}`))
-  }
-  return lines.join('\n')
 }
 
 function kindText(kind: WorkerCheckProblem['kind']): string {
