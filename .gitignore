@@ -1,4 +1,5 @@
 node_modules/
+.lemon/
 .npm-cache/
 .test-dist/
 dist/
