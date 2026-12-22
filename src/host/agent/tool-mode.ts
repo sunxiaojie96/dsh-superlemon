@@ -3,6 +3,7 @@
 import type { MemoryToolMode } from '../../shared/settings.ts'
 
 const READ_TOOLS = [
+  'lemon_memory_list',
   'lemon_memory_search',
   'lemon_memory_get',
   'lemon_open_loops_focus',

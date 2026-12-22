@@ -7,6 +7,7 @@ test('工具档位逐级收窄', () => {
   assert.equal(toolNamesForMode('off').size, 0)
   assert.deepEqual([...toolNamesForMode('read')].sort(), [
     'lemon_memory_get',
+    'lemon_memory_list',
     'lemon_memory_search',
     'lemon_open_loops_focus',
   ])
@@ -14,6 +15,7 @@ test('工具档位逐级收窄', () => {
     'lemon_memory_create',
     'lemon_memory_expire',
     'lemon_memory_get',
+    'lemon_memory_list',
     'lemon_memory_record',
     'lemon_memory_search',
     'lemon_memory_update',
@@ -27,5 +29,5 @@ test('工具档位逐级收窄', () => {
   assert.ok(full.includes('lemon_memory_remove'))
   assert.ok(full.includes('lemon_open_loops_remove'))
   assert.ok(full.includes('lemon_open_loops_close'))
-  assert.equal(full.length, 14)
+  assert.equal(full.length, 15)
 })

@@ -15,6 +15,7 @@ import { KnowledgeStore } from '../memory/knowledge.ts'
 import { OpenLoopsStore } from '../memory/open-loops.ts'
 import { RecordsStore } from '../memory/records.ts'
 import { UserStore } from '../memory/user.ts'
+import { readDate } from '../memory/validation.ts'
 import { searchMemory } from '../retrieval/service.ts'
 import type { SearchHit, SearchInput, SearchResult } from '../retrieval/types.ts'
 import type { UserDimension, UserKind } from '../../shared/user-cognition.ts'
@@ -43,7 +44,16 @@ type MemoryModuleId = (typeof MODULES)[number]
 
 const SEARCH_LIMIT_DEFAULT = 10
 const SEARCH_LIMIT_MAX = 20
+const LIST_LIMIT_DEFAULT = 50
+const LIST_LIMIT_MAX = 100
 const SECTION_MAX = 4000
+const LIST_MODULES = ['knowledge', 'experience', 'user', 'records'] as const
+type ListModule = (typeof LIST_MODULES)[number]
+const LIST_STATUSES: Record<Exclude<ListModule, 'records'>, readonly string[]> = {
+  knowledge: ['items', 'expired', 'all'],
+  experience: ['active', 'expired', 'all'],
+  user: ['confirmed', 'observed', 'hypothesis', 'expired', 'all'],
+}
 
 interface DetailSection {
   name: string
@@ -66,6 +76,23 @@ interface DetailResult {
   sections: DetailSection[]
 }
 
+interface ListRow {
+  module: ListModule
+  id: string
+  title: string
+  status?: string
+  tags?: string[]
+  updated: string
+  version: string
+  preview?: string
+  kind?: string
+  dimension?: string
+  sourceCount?: number
+  sourceDays?: number
+  date?: string
+  entryCount?: number
+}
+
 function moduleArg(args: Record<string, unknown>): MemoryModuleId {
   const value = stringArg(args, 'module', true)
   if (!(MODULES as readonly string[]).includes(value)) {
@@ -81,6 +108,65 @@ function optionalModuleArg(args: Record<string, unknown>): MemoryModuleId | unde
     throw new Error(`INVALID_ARGUMENT: module 只能是 ${MODULES.join('/')}`)
   }
   return value as MemoryModuleId
+}
+
+function listModuleArg(args: Record<string, unknown>): ListModule {
+  const value = stringArg(args, 'module', true)
+  if (!(LIST_MODULES as readonly string[]).includes(value)) {
+    throw new Error(`INVALID_ARGUMENT: module 只能是 ${LIST_MODULES.join('/')}`)
+  }
+  return value as ListModule
+}
+
+function listStatusArg(module: ListModule, value: string | undefined): string | undefined {
+  if (module === 'records') {
+    if (value !== undefined) throw new Error('INVALID_ARGUMENT: records 不支持 status')
+    return undefined
+  }
+  if (value === undefined) return undefined
+  const allowed = LIST_STATUSES[module]
+  if (!allowed.includes(value)) {
+    throw new Error(`INVALID_ARGUMENT: ${module} 的 status 只能是 ${allowed.join('/')}`)
+  }
+  return value
+}
+
+function listDateArg(value: string, field: string): string {
+  try {
+    return readDate(value, field, true) ?? value
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      throw new Error(`INVALID_ARGUMENT: ${error.message}`)
+    }
+    throw error
+  }
+}
+
+function oneLine(value: string | undefined, limit = 180): string {
+  if (value === undefined) return ''
+  const line = value.replace(/\s+/g, ' ').trim()
+  return line.length > limit ? `${line.slice(0, limit)}…` : line
+}
+
+function listRowLine(row: ListRow): string {
+  const parts: string[] = []
+  if (row.module === 'records') {
+    if (row.date !== undefined) parts.push(`date: ${row.date}`)
+    if (row.entryCount !== undefined) parts.push(`entryCount: ${row.entryCount}`)
+    parts.push(`version: ${row.version}`)
+  } else {
+    if (row.status !== undefined) parts.push(`status: ${row.status}`)
+    parts.push(`updated: ${row.updated}`, `version: ${row.version}`)
+    if (row.kind !== undefined) parts.push(`kind: ${row.kind}`)
+    if (row.dimension !== undefined) parts.push(`dimension: ${row.dimension}`)
+    if (row.sourceCount !== undefined) parts.push(`sources: ${row.sourceCount} 条/${row.sourceDays ?? 0} 天`)
+  }
+  if (row.tags !== undefined && row.tags.length > 0) {
+    parts.push(`tags: ${row.tags.join('、')}`)
+  }
+  const preview = oneLine(row.preview)
+  const tail = preview === '' ? '' : `；预览：${preview}`
+  return `- [${row.id}] ${row.title}（${parts.join('；')}${tail}）`
 }
 
 function truncate(value: string): string {
@@ -240,6 +326,129 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
     .join('\n\n')
 
   return `[${detail.id}] ${detail.title}\n${meta}\n\n${body}`
+}
+
+async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
+  const root = await memoryRoot(exec)
+  const module = listModuleArg(args)
+  const rawStatus = stringArg(args, 'status')
+  const status = listStatusArg(module, rawStatus)
+  const offset = integerArg(args, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
+  const limit = integerArg(args, 'limit', LIST_LIMIT_DEFAULT, 1, LIST_LIMIT_MAX)
+  const fromRaw = stringArg(args, 'from')
+  const toRaw = stringArg(args, 'to')
+
+  if (module !== 'records' && (fromRaw !== undefined || toRaw !== undefined)) {
+    throw new Error('INVALID_ARGUMENT: from/to 只适用于 records')
+  }
+  const from = fromRaw === undefined ? undefined : listDateArg(fromRaw, 'from')
+  const to = toRaw === undefined ? undefined : listDateArg(toRaw, 'to')
+  if (from !== undefined && to !== undefined && from > to) {
+    throw new Error('INVALID_ARGUMENT: from 不能晚于 to')
+  }
+
+  let rows: ListRow[] = []
+  let unreadable = 0
+  if (module === 'knowledge') {
+    const result = await new KnowledgeStore(root).listResult({
+      status: (status ?? 'items') as 'items' | 'expired' | 'all',
+      sort: 'id',
+      reverse: false,
+    })
+    rows = result.items.map((item) => ({
+      module,
+      id: item.id,
+      title: item.title,
+      status: item.status,
+      tags: item.tags,
+      updated: item.updateTime,
+      version: item.version,
+      preview: item.preview,
+    }))
+    unreadable = result.diagnostics.length
+  } else if (module === 'experience') {
+    const result = await new ExperienceStore(root).listResult({
+      status: (status ?? 'active') as 'active' | 'expired' | 'all',
+      sort: 'id',
+      reverse: false,
+    })
+    rows = result.items.map((item) => ({
+      module,
+      id: item.id,
+      title: item.title,
+      status: item.status,
+      tags: item.tags,
+      updated: item.updateTime,
+      version: item.version,
+      preview: item.preview,
+    }))
+    unreadable = result.diagnostics.length
+  } else if (module === 'user') {
+    const result = await new UserStore(root).list()
+    rows = result.items
+      .filter((item) =>
+        status === undefined
+          ? item.status !== 'expired'
+          : status === 'all'
+            ? true
+            : item.status === status,
+      )
+      .map((item) => ({
+        module,
+        id: item.id,
+        title: item.title,
+        status: item.status,
+        tags: item.tags,
+        updated: item.updateTime,
+        version: item.version,
+        preview: item.preview,
+        kind: item.kind,
+        dimension: item.dimension,
+        sourceCount: item.sourceCount,
+        sourceDays: item.sourceDays,
+      }))
+    unreadable = result.diagnostics.length
+  } else {
+    const records = await new RecordsStore(root).list()
+    rows = records
+      .filter(
+        (item) =>
+          (from === undefined || item.date >= from) &&
+          (to === undefined || item.date <= to),
+      )
+      .map((item) => ({
+        module,
+        id: item.date,
+        title: item.title,
+        tags: item.tags,
+        updated: item.date,
+        version: item.version,
+        preview: item.summary,
+        date: item.date,
+        entryCount: item.entryCount,
+      }))
+  }
+
+  const total = rows.length
+  const page = rows.slice(offset, offset + limit)
+  const hasMore = offset + page.length < total
+  const nextOffset = hasMore ? offset + page.length : undefined
+  const label = module === 'records'
+    ? from !== undefined || to !== undefined
+      ? `日期 ${from ?? '最早'} 至 ${to ?? '最新'}`
+      : '全部日期'
+    : status ?? (module === 'knowledge' ? 'items' : module === 'experience' ? 'active' : '未过期')
+  const shown = page.length === 0
+    ? '本页无条目'
+    : `显示第 ${offset + 1}–${offset + page.length} 条`
+  const tail = hasMore
+    ? `还有 ${total - offset - page.length} 条，下一页 offset=${nextOffset}`
+    : '已到末尾'
+  const warning = unreadable > 0
+    ? `\n注意：另有 ${unreadable} 条读取失败，本次结果不完整。`
+    : ''
+  const body = page.length === 0 ? '没有条目。' : page.map(listRowLine).join('\n')
+  return `${module}（${label}，共 ${total} 条，${shown}，${tail}）：\n${body}${warning}\n说明：只列摘要，正文请按编号读取。`
 }
 
 async function createEntry(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -432,6 +641,36 @@ const getParameters = {
   additionalProperties: false,
 } satisfies Record<string, unknown>
 
+const listParameters = {
+  type: 'object',
+  properties: {
+    module: {
+      type: 'string',
+      enum: [...LIST_MODULES],
+      description: '要列出的模块：knowledge=知识，experience=经验，user=用户认知，records=日记录。',
+    },
+    status: {
+      type: 'string',
+      description: '按条目状态筛选。不传时只列未过期条目；knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不支持。',
+    },
+    offset: {
+      type: 'integer',
+      minimum: 0,
+      description: '从 0 开始的偏移，默认 0。',
+    },
+    limit: {
+      type: 'integer',
+      minimum: 1,
+      maximum: LIST_LIMIT_MAX,
+      description: '每页条数，默认 50，最多 100。',
+    },
+    from: { type: 'string', description: '仅 records：起始日期 YYYY-MM-DD（含）。' },
+    to: { type: 'string', description: '仅 records：结束日期 YYYY-MM-DD（含）。' },
+  },
+  required: ['module'],
+  additionalProperties: false,
+} satisfies Record<string, unknown>
+
 const createParameters = {
   type: 'object',
   properties: {
@@ -547,6 +786,16 @@ export const MEMORY_TOOLS: readonly DshToolDefinition[] = [
     isConcurrencySafe: () => true,
     execute: async (args, exec) => {
       return getDetail(recordOf(args), exec)
+    },
+  },
+  {
+    name: 'lemon_memory_list',
+    description: TOOL_PROMPTS.lemon_memory_list,
+    parameters: listParameters,
+    output: { schema: outputSchema, render: (_args, value) => text(String(value)) },
+    isConcurrencySafe: () => true,
+    execute: async (args, exec) => {
+      return listMemory(recordOf(args), exec)
     },
   },
   {

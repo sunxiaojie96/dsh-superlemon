@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -299,6 +299,209 @@ test('agent 工具跨模块搜索、正文匹配与 records 日期前缀', async
       tool('lemon_memory_search').execute({ module: 'nope', query: '蓝鲸' }, exec),
       /INVALID_ARGUMENT/,
     )
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
+test('agent 工具能列出各模块全部摘要并分页', async () => {
+  const project = await tempProject()
+  const exec = context(project)
+  try {
+    const create = async (module: 'knowledge' | 'experience', title: string): Promise<void> => {
+      const sections = module === 'knowledge'
+        ? [
+            { name: '概览', text: '列表测试。' },
+            { name: '机制和事实', text: '列表测试。' },
+            { name: '适用条件', text: '列表测试。' },
+            { name: '局限性', text: '列表测试。' },
+            { name: '依据来源', text: '- 列表测试。' },
+          ]
+        : [
+            { name: '概览', text: '列表测试。' },
+            { name: '经验', text: '列表测试。' },
+            { name: '适用范围', text: '列表测试。' },
+            { name: '限制', text: '列表测试。' },
+          ]
+      await tool('lemon_memory_create').execute(
+        {
+          module,
+          title,
+          tags: ['列表', '测试'],
+          sources: ['records/202601/2026-01-02.md'],
+          sections,
+        },
+        exec,
+      )
+    }
+    const versionOf = async (id: string): Promise<string> => {
+      const detail = String(await tool('lemon_memory_get').execute({ id }, exec))
+      const version = /version: (\S+)/.exec(detail)?.[1]
+      assert.ok(version, `详情里应该有 ${id} 的 version`)
+      return version
+    }
+
+    await create('knowledge', '第一条知识')
+    await create('knowledge', '第二条知识')
+    await tool('lemon_memory_expire').execute(
+      { id: 'K2', version: await versionOf('K2'), reason: '列表测试' },
+      exec,
+    )
+    await create('experience', '第一条经验')
+
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'user',
+        kind: 'rule',
+        dimension: 'preferences',
+        title: '用户规则',
+        tags: ['列表', '用户'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '规则', text: '用户规则。' },
+          { name: '来源', text: '- 列表测试。' },
+        ],
+      },
+      exec,
+    )
+    await tool('lemon_memory_create').execute(
+      {
+        module: 'user',
+        kind: 'pattern',
+        dimension: 'behavior',
+        title: '用户行为观察',
+        tags: ['列表', '用户'],
+        sources: ['records/202601/2026-01-02.md'],
+        sections: [
+          { name: '说明', text: '用户行为观察。' },
+          { name: '来源', text: '- 列表测试。' },
+          { name: '反证', text: '- 暂未观察到反证。' },
+        ],
+      },
+      exec,
+    )
+    await tool('lemon_memory_expire').execute(
+      { id: 'U1', version: await versionOf('U1'), reason: '列表测试' },
+      exec,
+    )
+
+    await tool('lemon_memory_record').execute(
+      { title: '第一天', body: '内容一。', date: '2026-01-02', at: '09:00' },
+      exec,
+    )
+    await tool('lemon_memory_record').execute(
+      { title: '第二天', body: '内容二。', date: '2026-01-03', at: '09:00' },
+      exec,
+    )
+    await tool('lemon_memory_record').execute(
+      { title: '第二天补充', body: '内容三。', date: '2026-01-03', at: '10:00' },
+      exec,
+    )
+
+    const defaultKnowledge = String(
+      await tool('lemon_memory_list').execute({ module: 'knowledge' }, exec),
+    )
+    assert.match(defaultKnowledge, /knowledge（items，共 1 条/)
+    assert.match(defaultKnowledge, /\[K1\] 第一条知识/)
+    assert.doesNotMatch(defaultKnowledge, /\[K2\]/)
+    assert.doesNotMatch(defaultKnowledge, /\.md|\.lemon|## 概览/)
+
+    const firstPage = String(
+      await tool('lemon_memory_list').execute(
+        { module: 'knowledge', status: 'all', limit: 1 },
+        exec,
+      ),
+    )
+    assert.match(firstPage, /共 2 条，显示第 1–1 条，还有 1 条，下一页 offset=1/)
+    assert.match(firstPage, /\[K1\]/)
+    assert.doesNotMatch(firstPage, /\[K2\]/)
+
+    const secondPage = String(
+      await tool('lemon_memory_list').execute(
+        { module: 'knowledge', status: 'all', offset: 1, limit: 1 },
+        exec,
+      ),
+    )
+    assert.match(secondPage, /显示第 2–2 条，已到末尾/)
+    assert.match(secondPage, /\[K2\] 第二条知识/)
+
+    const defaultExperience = String(
+      await tool('lemon_memory_list').execute({ module: 'experience' }, exec),
+    )
+    assert.match(defaultExperience, /experience（active，共 1 条/)
+    assert.match(defaultExperience, /\[E1\] 第一条经验/)
+
+    const defaultUser = String(
+      await tool('lemon_memory_list').execute({ module: 'user' }, exec),
+    )
+    assert.match(defaultUser, /user（未过期，共 1 条/)
+    assert.match(defaultUser, /\[U2\] 用户行为观察/)
+    assert.match(defaultUser, /status: hypothesis/)
+    assert.doesNotMatch(defaultUser, /\[U1\]/)
+
+    const hypothesis = String(
+      await tool('lemon_memory_list').execute(
+        { module: 'user', status: 'hypothesis' },
+        exec,
+      ),
+    )
+    assert.match(hypothesis, /\[U2\]/)
+    assert.doesNotMatch(hypothesis, /\[U1\]/)
+
+    const records = String(
+      await tool('lemon_memory_list').execute({ module: 'records' }, exec),
+    )
+    assert.match(records, /records（全部日期，共 2 条/)
+    assert.ok(records.indexOf('[2026-01-03]') < records.indexOf('[2026-01-02]'))
+    assert.match(records, /entryCount: 2/)
+
+    const januaryThird = String(
+      await tool('lemon_memory_list').execute(
+        { module: 'records', from: '2026-01-03', to: '2026-01-03' },
+        exec,
+      ),
+    )
+    assert.match(januaryThird, /共 1 条/)
+    assert.match(januaryThird, /\[2026-01-03\]/)
+    assert.doesNotMatch(januaryThird, /2026-01-02/)
+
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ module: 'knowledge', status: 'active' }, exec),
+      /status 只能是 items\/expired\/all/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ module: 'open_loops' }, exec),
+      /module 只能是 knowledge\/experience\/user\/records/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ module: 'records', status: 'all' }, exec),
+      /records 不支持 status/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ module: 'knowledge', from: '2026-01-01' }, exec),
+      /from\/to 只适用于 records/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute(
+        { module: 'records', from: '2026-01-03', to: '2026-01-02' },
+        exec,
+      ),
+      /from 不能晚于 to/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ module: 'knowledge', limit: 101 }, exec),
+      /limit 必须是 1-100 的整数/,
+    )
+
+    await writeFile(
+      join(project, '.lemon', 'memory', 'knowledge', 'Items', 'K99-broken.md'),
+      'broken\n',
+    )
+    const incomplete = String(
+      await tool('lemon_memory_list').execute({ module: 'knowledge' }, exec),
+    )
+    assert.match(incomplete, /另有 1 条读取失败，本次结果不完整/)
+    assert.doesNotMatch(incomplete, /K99|\.md/)
   } finally {
     await rm(project, { recursive: true, force: true })
   }
