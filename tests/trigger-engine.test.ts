@@ -173,7 +173,9 @@ test('engine：canStart 拒绝时保留 pending，下一轮还能补跑', (t) =>
   engine.prepare([item], t0)
   const baseline = box.state?.delivered
 
-  writeFileSync(join(inbox, 'a.txt'), 'two')
+  // 内容和长度都要变：只改同长度内容时，文件系统的修改时间粒度可能
+  // 让两次写入得到同一个指纹，这个用例就会偶发失败。
+  writeFileSync(join(inbox, 'a.txt'), 'two-longer')
   engine.dispatch([item], new Date(t0.getTime() + 5_000))
   assert.equal(starts.length, 0)
   assert.equal(box.state?.delivered, baseline)

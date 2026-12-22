@@ -161,6 +161,64 @@ test('user update 改标题/小节并追加变更记录', async () => {
   }
 })
 
+test('user update 替换来源会重算日期、保留状态并支持 sourceDate', async () => {
+  const root = await tempRoot()
+  try {
+    const s = store(root)
+    const pattern = await s.create({
+      kind: 'pattern',
+      dimension: 'behavior',
+      title: '来源更新测试',
+      tags: ['任意', 'tag'],
+      sources: ['records/202612/2026-12-01.md'],
+      sections: patternSections,
+    })
+    const updated = await s.update({
+      id: pattern.id,
+      version: pattern.version,
+      sources: ['records/202612/2026-12-02.md'],
+      changeNote: '修正来源路径',
+    })
+    assert.deepEqual(updated.meta.source_dates, {
+      'records/202612/2026-12-02.md': '2026-12-02',
+    })
+    assert.equal(updated.status, 'hypothesis')
+    assert.equal(updated.sourceDays, 1)
+    assert.match(updated.sections['变更记录'] ?? '', /2026-12-04 修正来源路径/)
+
+    await assert.rejects(
+      s.update({
+        id: pattern.id,
+        version: updated.version,
+        sources: ['session-abc'],
+        changeNote: '漏了日期',
+      }),
+      ValidationError,
+    )
+    const dated = await s.update({
+      id: pattern.id,
+      version: updated.version,
+      sources: ['session-abc'],
+      sourceDate: '2026-12-03',
+      changeNote: '改为会话来源',
+    })
+    assert.deepEqual(dated.meta.source_dates, { 'session-abc': '2026-12-03' })
+    assert.equal(dated.status, 'hypothesis')
+
+    await assert.rejects(
+      s.update({
+        id: pattern.id,
+        version: dated.version,
+        sources: [],
+        changeNote: '空来源',
+      }),
+      ValidationError,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('user expire 进 Expired，保留原因且不可再改', async () => {
   const root = await tempRoot()
   try {

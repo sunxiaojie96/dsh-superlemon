@@ -283,12 +283,19 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
   const changeNote = stringArg(args, 'changeNote', true)
   const title = stringArg(args, 'title')
   const tags = stringListArg(args, 'tags')
+  const sources = stringListArg(args, 'sources')
+  const sourceDate = stringArg(args, 'sourceDate')
   const sections = sectionsArg(args)
+
+  if (sourceDate !== undefined && (sources === undefined || !/^U\d+$/.test(id))) {
+    throw new Error('INVALID_ARGUMENT: sourceDate 只适用于带 sources 的用户认知条目')
+  }
 
   if (/^K\d+$/.test(id)) {
     const view = await new KnowledgeStore(root).update(id, version, {
       ...(title === undefined ? {} : { title }),
       ...(tags === undefined ? {} : { tags }),
+      ...(sources === undefined ? {} : { sources }),
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
@@ -298,6 +305,7 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
     const view = await new ExperienceStore(root).update(id, version, {
       ...(title === undefined ? {} : { title }),
       ...(tags === undefined ? {} : { tags }),
+      ...(sources === undefined ? {} : { sources }),
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
@@ -309,6 +317,8 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
       version,
       ...(title === undefined ? {} : { title }),
       ...(tags === undefined ? {} : { tags }),
+      ...(sources === undefined ? {} : { sources }),
+      ...(sourceDate === undefined ? {} : { sourceDate }),
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
@@ -449,6 +459,15 @@ const updateParameters = {
     version: { type: 'string', description: '条目当前 version。' },
     title: { type: 'string' },
     tags: { type: 'array', items: { type: 'string' } },
+    sources: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '整组替换来源；至少一条，不能把仍然有效的来源丢掉。',
+    },
+    sourceDate: {
+      type: 'string',
+      description: '用户认知的新来源看不出日期时必填，YYYY-MM-DD；只和 sources 一起用。',
+    },
     sections: SECTIONS_SCHEMA,
     changeNote: { type: 'string', description: '写进变更记录的说明，不能为空。' },
   },

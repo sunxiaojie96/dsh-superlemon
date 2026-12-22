@@ -96,6 +96,8 @@ export interface UserUpdateInput {
   title?: string
   dimension?: UserDimension
   tags?: string[]
+  sources?: string[]
+  sourceDate?: string | null
   sections?: Record<string, string>
   changeNote?: string
 }
@@ -165,6 +167,13 @@ function recordsDate(source: string): string | null {
   if (!match) return null
   const date = match[2] ?? ''
   return match[1] === date.replace(/-/g, '').slice(0, 6) ? date : null
+}
+
+function sameSourceDates(left: Record<string, string>, right: Record<string, string>): boolean {
+  const leftKeys = Object.keys(left).sort()
+  const rightKeys = Object.keys(right).sort()
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key, index) => key === rightKeys[index] && left[key] === right[key])
 }
 
 export class UserStore {
@@ -692,10 +701,40 @@ export class UserStore {
     if (input.sections !== undefined) {
       Object.assign(sections, this.validateSections(kind, input.sections, 'patch'))
     }
+    const currentSources = current.meta.sources as string[]
+    let sources = currentSources
+    let sourceDates = current.sourceDates
+    if (input.sources !== undefined) {
+      sources = this.validateSources(input.sources)
+      const explicitDate = input.sourceDate === undefined
+        ? null
+        : this.sourceDateInput(input.sourceDate)
+      const nextDates: Record<string, string> = {}
+      for (const source of sources) {
+        const date = recordsDate(source) ?? current.sourceDates[source] ?? explicitDate
+        if (date === null) {
+          throw new ValidationError([
+            new FieldError('sourceDate', '新来源看不出日期，需要显式传 sourceDate'),
+          ])
+        }
+        nextDates[source] = date
+      }
+      const today = this.today()
+      for (const date of Object.values(nextDates)) {
+        if (date > today) {
+          throw new ValidationError([new FieldError('sourceDate', `不能晚于今天 ${today}`)])
+        }
+      }
+      sourceDates = nextDates
+    } else if (input.sourceDate !== undefined) {
+      throw new ValidationError([new FieldError('sourceDate', 'sourceDate 只能和 sources 一起用')])
+    }
     const changed =
       title !== current.meta.title ||
       dimension !== current.meta.dimension ||
       JSON.stringify(tags) !== JSON.stringify(current.meta.tags) ||
+      JSON.stringify(sources) !== JSON.stringify(currentSources) ||
+      !sameSourceDates(sourceDates, current.sourceDates) ||
       JSON.stringify(sections) !== JSON.stringify(current.sections)
     if (!changed) {
       if (input.changeNote !== undefined) {
@@ -715,8 +754,8 @@ export class UserStore {
       kind,
       dimension,
       tags,
-      sources: current.meta.sources as string[],
-      sourceDates: current.sourceDates,
+      sources,
+      sourceDates,
       createTime: String(current.meta.create_time),
       updateTime: today,
       lastVerified: today,
@@ -737,6 +776,7 @@ export class UserStore {
       body,
       version,
       sections,
+      sourceDates,
     })
   }
 

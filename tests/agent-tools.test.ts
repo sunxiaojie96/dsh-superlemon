@@ -175,6 +175,44 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
     const userDetail = String(await tool('lemon_memory_get').execute({ id: 'U1' }, exec))
     assert.match(userDetail, /kind: rule/)
     assert.match(userDetail, /dimension: preferences/)
+
+    const versionOf = async (id: string): Promise<string> => {
+      const detail = String(await tool('lemon_memory_get').execute({ id }, exec))
+      const version = /version: (\S+)/.exec(detail)?.[1]
+      assert.ok(version, `详情里应该有 ${id} 的 version`)
+      return version
+    }
+
+    for (const id of ['K1', 'E1', 'U1']) {
+      const version = await versionOf(id)
+      const updatedSources = String(
+        await tool('lemon_memory_update').execute(
+          {
+            id,
+            version,
+            sources: ['records/202601/2026-01-03.md'],
+            changeNote: '修正来源',
+          },
+          exec,
+        ),
+      )
+      assert.match(updatedSources, /新 version/)
+      const detail = String(await tool('lemon_memory_get').execute({ id }, exec))
+      assert.match(detail, /sources: records\/202601\/2026-01-03\.md/)
+    }
+
+    await assert.rejects(
+      tool('lemon_memory_update').execute(
+        {
+          id: 'U1',
+          version: await versionOf('U1'),
+          sources: [],
+          changeNote: '空来源应拒绝',
+        },
+        exec,
+      ),
+      /至少一条/,
+    )
   } finally {
     await rm(project, { recursive: true, force: true })
   }
