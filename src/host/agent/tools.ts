@@ -619,7 +619,7 @@ const searchParameters = {
     },
     query: {
       type: 'string',
-      description: '搜索关键词，多个关键词用空格或逗号分隔。关键词越多筛选越严；同义说法分开搜索。',
+      description: '搜索关键词，多个关键词用空格或逗号分隔。命中任一分词即可返回，命中多个词的结果通常更靠前；建议用具体关键词，可同时带上同义说法。',
     },
     status: {
       type: 'string',

@@ -9,7 +9,9 @@ export function UserCognitionSection({ t, active, focus }: SectionProps) {
   const data = useMemoryModule('userCognition', t)
   return (
     <MemoryModuleView
+      module="userCognition"
       config={userConfig}
+      searchEntries={data.searchEntries}
       t={t}
       items={data.items}
       loading={data.loading}

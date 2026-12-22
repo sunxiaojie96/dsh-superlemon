@@ -21,16 +21,12 @@ import { RecordQuickEditor } from './RecordQuickEditor.tsx'
 import type { RecordsState } from '../data/useRecords.ts'
 import type { LoadedRecord, RecordListItem } from '../model/types.ts'
 import { useFlashFocus } from '../../useFlashFocus.ts'
+import { selectRankedItems } from '../../data/panel-search.ts'
+import { usePanelSearch } from '../../data/usePanelSearch.ts'
 
 function weekdayIndex(date: string): number {
   const parsed = new Date(`${date}T00:00:00Z`)
   return Number.isNaN(parsed.getTime()) ? 0 : parsed.getUTCDay()
-}
-
-function searchText(record: RecordListItem): string {
-  return [record.date, record.title, record.summary, record.tags.join(' '), record.sessions.join(' ')]
-    .join(' ')
-    .toLowerCase()
 }
 
 function messageOf(cause: unknown): string {
@@ -195,6 +191,7 @@ export function RecordsView({ t, data, focus, active: tabActive }: RecordsViewPr
     error,
     warning,
     reload,
+    searchEntries,
     details,
     detailLoading,
     detailError,
@@ -225,12 +222,20 @@ export function RecordsView({ t, data, focus, active: tabActive }: RecordsViewPr
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]))
   }, [records])
 
+  const searchResult = usePanelSearch(searchEntries, 'records', query, records)
+
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    let list = month === 'all' ? [...records] : records.filter((record) => record.date.startsWith(month))
-    if (needle !== '') list = list.filter((record) => searchText(record).includes(needle))
-    return list.sort((a, b) => b.date.localeCompare(a.date))
-  }, [month, query, records])
+    if (query.trim() === '') {
+      const list = month === 'all' ? [...records] : records.filter((record) => record.date.startsWith(month))
+      return list.sort((a, b) => b.date.localeCompare(a.date))
+    }
+    return selectRankedItems(
+      records,
+      searchResult.hitIds,
+      (record) => record.date,
+      (record) => month === 'all' || record.date.startsWith(month),
+    )
+  }, [month, query, records, searchResult.hitIds])
 
   const selected = visible.find((record) => record.date === selectedDate) ?? visible[0] ?? null
   const cached = selected ? details.get(selected.date) : undefined
@@ -366,6 +371,14 @@ export function RecordsView({ t, data, focus, active: tabActive }: RecordsViewPr
         </div>
       ) : null}
       {warning !== null ? <div className="dmp-module-banner is-warning">{warning}</div> : null}
+      {searchResult.error !== null ? (
+        <div className="dmp-module-banner is-danger">
+          <span>{fill(t('modules.searchFailed'), searchResult.error)}</span>
+          <button type="button" className="dmp-mem-action" onClick={searchResult.retry}>
+            {t('modules.retry')}
+          </button>
+        </div>
+      ) : null}
 
       <StatsPanel items={stats} />
 
@@ -421,7 +434,13 @@ export function RecordsView({ t, data, focus, active: tabActive }: RecordsViewPr
           <div className="dmp-mem-rows" role="listbox" aria-label={t('modules.list')}>
             {visible.length === 0 ? (
               <div className="dmp-mem-empty">
-                <p>{query.trim() === '' ? t('records.empty') : t('modules.emptySearch')}</p>
+                <p>
+                  {query.trim() === ''
+                    ? t('records.empty')
+                    : searchResult.loading
+                      ? t('modules.searching')
+                      : t('modules.emptySearch')}
+                </p>
               </div>
             ) : (
               visible.map((record) => {

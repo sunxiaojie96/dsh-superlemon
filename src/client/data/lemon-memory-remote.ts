@@ -19,6 +19,8 @@ import type {
   LemonMemoryRemoveResult,
   LemonMemoryCatalog,
   LemonMemoryStatus,
+  LemonMemorySearchInput,
+  LemonMemorySearchResult,
   LemonMemoryUpdatePatch,
   LemonMemoryWorkspaceOverview,
   LemonRecordAppendInput,
@@ -102,6 +104,7 @@ export const LEMON_MEMORY_DESCRIPTORS: readonly InvocationDescriptor[] = [
     descriptor('retrievalRuns', []),
     descriptor('modelCatalog', []),
     descriptor('catalog', [parameter('workspaceId', true)]),
+    descriptor('searchEntries', [parameter('input'), parameter('workspaceId', true)]),
     descriptor('read', [parameter('path'), parameter('workspaceId', true)]),
     descriptor('update', [
       parameter('path'),
@@ -151,6 +154,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       retrievalRuns(): Promise<RemoteResult<LemonRetrievalRun[]>>
       modelCatalog(): Promise<RemoteResult<DshModelCatalog>>
       catalog(workspaceId?: string): Promise<RemoteResult<LemonMemoryCatalog>>
+      searchEntries(
+        input: LemonMemorySearchInput,
+        workspaceId?: string,
+      ): Promise<RemoteResult<LemonMemorySearchResult>>
       read(path: string, workspaceId?: string): Promise<RemoteResult<LemonMemoryEntryDetail>>
       update(
         path: string,

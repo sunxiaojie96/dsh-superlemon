@@ -17,6 +17,8 @@ interface LoopListProps {
   t: (key: string) => string
   onDelete?: (item: LoopListItem) => void
   flashId?: string | null
+  searching?: boolean
+  sortDisabled?: boolean
 }
 
 const SORTS: readonly LoopSort[] = ['score', 'review', 'due', 'updated']
@@ -32,6 +34,8 @@ export function LoopList({
   t,
   onDelete,
   flashId = null,
+  searching = false,
+  sortDisabled = false,
 }: LoopListProps) {
   // ↑↓ 在条目之间移动，聚焦和选中一起走，跟随现有列表的键盘习惯。
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -47,14 +51,23 @@ export function LoopList({
     next?.click()
   }
 
-  const empty = query.trim() !== '' ? t('openLoops.list.emptySearch') : t('openLoops.list.empty')
+  const empty =
+    query.trim() === ''
+      ? t('openLoops.list.empty')
+      : searching
+        ? t('modules.searching')
+        : t('openLoops.list.emptySearch')
 
   return (
     <div className="dmp-ol-list">
       <div className="dmp-ol-list-head">
         <label className="dmp-ol-sort">
           <span>{t('openLoops.sort.label')}</span>
-          <select value={sort} onChange={(event) => onSort(event.target.value as LoopSort)}>
+          <select
+            value={sort}
+            disabled={sortDisabled}
+            onChange={(event) => onSort(event.target.value as LoopSort)}
+          >
             {SORTS.map((mode) => (
               <option key={mode} value={mode}>
                 {t(`openLoops.sort.${mode}`)}

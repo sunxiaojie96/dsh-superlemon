@@ -20,6 +20,7 @@ import {
 } from '../model/adapters.ts'
 import type { ModuleItem } from '../model/types.ts'
 import { useMemoryData } from '../../data/MemoryDataProvider.tsx'
+import type { PanelSearchFn } from '../../data/panel-search.ts'
 import { fill } from '../../utils/format.ts'
 
 export interface MemoryModuleState {
@@ -29,6 +30,7 @@ export interface MemoryModuleState {
   warning: string | null
   readOnly: boolean
   reload: () => void
+  searchEntries: PanelSearchFn
   loadDetail: (item: ModuleItem) => Promise<ModuleItem>
   saveEntry: (item: ModuleItem, patch: LemonMemoryUpdatePatch) => Promise<void>
   deleteEntry: (item: ModuleItem) => Promise<void>
@@ -38,8 +40,17 @@ export function useMemoryModule(
   module: LemonMemoryModule,
   t: (key: string) => string,
 ): MemoryModuleState {
-  const { catalog, loading, error, reload, readDetail, updateEntry, removeEntry, updateUserCognition } =
-    useMemoryData()
+  const {
+    catalog,
+    loading,
+    error,
+    reload,
+    searchEntries,
+    readDetail,
+    updateEntry,
+    removeEntry,
+    updateUserCognition,
+  } = useMemoryData()
 
   const items = useMemo<readonly ModuleItem[]>(() => {
     if (!catalog) return []
@@ -114,6 +125,7 @@ export function useMemoryModule(
     warning,
     readOnly: false,
     reload,
+    searchEntries,
     loadDetail,
     saveEntry,
     deleteEntry,

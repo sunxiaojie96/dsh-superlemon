@@ -10,6 +10,24 @@ export type LemonMemoryModule =
   | 'openLoops'
   | 'userCognition'
 
+/** 面板搜索入参；省略 modules 表示搜索全部记忆模块。 */
+export interface LemonMemorySearchInput {
+  query: string
+  modules?: readonly LemonMemoryModule[]
+}
+
+/** 面板搜索命中；按宿主返回顺序即相关度从高到低。 */
+export interface LemonMemorySearchHit {
+  id: string
+  module: LemonMemoryModule
+  score: number
+}
+
+export interface LemonMemorySearchResult {
+  hits: LemonMemorySearchHit[]
+  total: number
+}
+
 export interface LemonMemoryWorkspace {
   id: string
   title: string

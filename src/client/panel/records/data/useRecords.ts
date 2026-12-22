@@ -8,6 +8,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { LemonRecordMutation } from '../../../../shared/memory.ts'
 import { useMemoryData } from '../../data/MemoryDataProvider.tsx'
+import type { PanelSearchFn } from '../../data/panel-search.ts'
 import { fill } from '../../utils/format.ts'
 import type { DayRecord, LoadedRecord, RecordEntry, RecordListItem } from '../model/types.ts'
 import {
@@ -27,6 +28,7 @@ export interface RecordsState {
   /** 非致命提示：诊断信息，例如词表缺失。 */
   warning: string | null
   reload: () => void
+  searchEntries: PanelSearchFn
   details: ReadonlyMap<string, LoadedRecord>
   detailLoading: string | null
   detailError: { date: string; message: string } | null
@@ -46,6 +48,7 @@ export function useRecords(t: (key: string) => string): RecordsState {
     loading,
     error,
     reload,
+    searchEntries,
     readDetail,
     refreshRecord,
     editRecord,
@@ -249,6 +252,7 @@ export function useRecords(t: (key: string) => string): RecordsState {
     error: fatal,
     warning,
     reload,
+    searchEntries,
     details,
     detailLoading,
     detailError,

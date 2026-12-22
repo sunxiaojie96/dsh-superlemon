@@ -41,8 +41,9 @@ export function buildIndex(
     },
     searchOptions: {
       boost: { title: 3, tags: 2.5 },
-      // 多词默认 AND：所有分词都必须命中，避免常见词把结果摊大。
-      combineWith: 'AND',
+      // 多词按 OR 召回：命中任一分词即可，由 BM25 让具体词的权重高于常见词。
+      // 不用全词 AND：一个分词错位或词表不一致，就会把相关记忆直接筛空。
+      combineWith: 'OR',
       prefix: false,
       fuzzy: false,
     },

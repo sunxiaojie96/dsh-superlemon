@@ -17,7 +17,10 @@ import { PinAction } from './PinAction.tsx'
 import { Markdown, renderInline } from '../../components/Markdown.tsx'
 import { StatsPanel } from '../../components/StatsPanel.tsx'
 import type { SectionProps } from '../../types.ts'
-import type { LemonMemoryUpdatePatch } from '../../../../shared/memory.ts'
+import type { LemonMemoryModule, LemonMemoryUpdatePatch } from '../../../../shared/memory.ts'
+import type { PanelSearchFn } from '../../data/panel-search.ts'
+import { selectRankedItems } from '../../data/panel-search.ts'
+import { usePanelSearch } from '../../data/usePanelSearch.ts'
 import { fill, shortDate } from '../../utils/format.ts'
 import type { ModuleConfig, ModuleFilter, ModuleItem, ModuleSection } from '../model/types.ts'
 import { hasFlag } from '../model/types.ts'
@@ -224,7 +227,9 @@ function Detail({ item, t, onDelete, onEdit, onPin, readOnly = false }: DetailPr
 }
 
 export interface MemoryModuleViewProps extends SectionProps {
+  module: LemonMemoryModule
   config: ModuleConfig
+  searchEntries: PanelSearchFn
   /** 不传就用 config.items（示例数据）；远端模式下传快照映射后的列表。 */
   items?: readonly ModuleItem[]
   loading?: boolean
@@ -238,7 +243,9 @@ export interface MemoryModuleViewProps extends SectionProps {
 }
 
 export function MemoryModuleView({
+  module,
   config,
+  searchEntries,
   t,
   items: sourceItems,
   loading = false,
@@ -327,27 +334,20 @@ export function MemoryModuleView({
   }, [items, filters])
 
   const active = filters.find((filter) => filter.id === filterId) ?? filters[0]
+  const searchResult = usePanelSearch(searchEntries, module, query, items)
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    const base = active ? items.filter((item) => matchesFilter(item, active)) : [...items]
-    const matched =
-      needle === ''
-        ? base
-        : base.filter((item) => {
-            const haystack = [
-              item.id,
-              item.title,
-              item.subtitle,
-              item.tags.join(' '),
-              item.sections.map((section) => section.text).join(' '),
-            ]
-              .join(' ')
-              .toLowerCase()
-            return haystack.includes(needle)
-          })
-    return [...matched].sort(config.sort)
-  }, [active, config.sort, items, query])
+    if (query.trim() === '') {
+      const base = active ? items.filter((item) => matchesFilter(item, active)) : [...items]
+      return [...base].sort(config.sort)
+    }
+    return selectRankedItems(
+      items,
+      searchResult.hitIds,
+      (item) => item.id,
+      (item) => active === undefined || matchesFilter(item, active),
+    )
+  }, [active, config.sort, items, query, searchResult.hitIds])
 
   const selected = visible.find((item) => item.id === selectedId) ?? visible[0] ?? null
   const displayItem = selected ? details.get(selected.id) ?? selected : null
@@ -471,6 +471,14 @@ export function MemoryModuleView({
         </div>
       ) : null}
       {warning ? <div className="dmp-module-banner is-warning">{warning}</div> : null}
+      {searchResult.error ? (
+        <div className="dmp-module-banner is-danger">
+          <span>{fill(t('modules.searchFailed'), searchResult.error)}</span>
+          <button type="button" className="dmp-mem-action" onClick={searchResult.retry}>
+            {t('modules.retry')}
+          </button>
+        </div>
+      ) : null}
 
       <StatsPanel
         items={config
@@ -536,7 +544,13 @@ export function MemoryModuleView({
           <div className="dmp-mem-rows" role="listbox" aria-label={t('modules.list')}>
             {visible.length === 0 ? (
               <div className="dmp-mem-empty">
-                <p>{query.trim() === '' ? t('modules.empty') : t('modules.emptySearch')}</p>
+                <p>
+                  {query.trim() === ''
+                    ? t('modules.empty')
+                    : searchResult.loading
+                      ? t('modules.searching')
+                      : t('modules.emptySearch')}
+                </p>
               </div>
             ) : (
               visible.map((item) => {

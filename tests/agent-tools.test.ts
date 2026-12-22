@@ -271,10 +271,12 @@ test('agent 工具跨模块搜索、正文匹配与 records 日期前缀', async
     assert.match(cross, /K=知识/)
     assert.match(cross, /lemon_memory_get/)
 
-    const andMiss = String(
+    const partial = String(
       await tool('lemon_memory_search').execute({ query: '蓝鲸 量子' }, exec),
     )
-    assert.match(andMiss, /找到 0 条/)
+    assert.match(partial, /\[K1\]/)
+    assert.match(partial, /\[E1\]/)
+    assert.match(partial, /蓝鲸/)
 
     const onlyKnowledge = String(
       await tool('lemon_memory_search').execute({ module: 'knowledge', query: '蓝鲸' }, exec),
@@ -663,10 +665,16 @@ test('三份记忆提示词按权限场景分别给出检索与写入指引', ()
 
 test('工具描述只说明自身作用和参数，搜索机制用陈述句描述', () => {
   const search = tool('lemon_memory_search')
-  assert.match(search.description, /搜索机制为 AND/)
-  assert.match(search.description, /关键词越多筛选越严/)
+  assert.match(search.description, /搜索机制为 OR/)
+  assert.match(search.description, /命中任一分词即可返回/)
+  assert.match(search.description, /命中多个词的结果通常更靠前/)
+  assert.doesNotMatch(search.description, /AND|筛选越严|所有输入的关键词都会参与匹配/)
   assert.doesNotMatch(search.description, /lemon_memory_get|全部命中|要求/)
   assert.doesNotMatch(tool('lemon_memory_get').description, /lemon_memory_search|必须先用/)
+  assert.match(MEMORY_POLICY, /搜索按 OR 召回/)
+  assert.match(MEMORY_READ_POLICY, /搜索按 OR 召回/)
+  assert.doesNotMatch(MEMORY_POLICY, /搜索按 AND|关键词越多筛选越严/)
+  assert.doesNotMatch(MEMORY_READ_POLICY, /搜索按 AND|关键词越多筛选越严/)
 
   assert.match(tool('lemon_memory_create').description, /概览（必填）/)
   assert.match(tool('lemon_memory_create').description, /机制和事实（必填）/)

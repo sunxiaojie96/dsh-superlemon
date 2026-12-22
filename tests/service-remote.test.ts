@@ -44,6 +44,7 @@ test('LemonMemoryService 标记了全部 Remote 方法', () => {
       'reviewOpenLoop',
       'saveContext',
       'saveStatic',
+      'searchEntries',
       'status',
       'tokenDebug',
       'unlinkRecord',
@@ -82,6 +83,11 @@ test('lemonMemory Remote contribution 与宿主方法对齐', () => {
   assert.ok(catalog)
   assert.deepEqual(catalog.parameters.map((parameter) => parameter.name), ['workspaceId'])
   assert.equal(catalog.parameters[0]?.acceptsUndefined, true)
+
+  const searchEntries = byMethod.get('searchEntries')
+  assert.ok(searchEntries)
+  assert.deepEqual(searchEntries.parameters.map((parameter) => parameter.name), ['input', 'workspaceId'])
+  assert.equal(searchEntries.parameters[1]?.acceptsUndefined, true)
 
   const read = byMethod.get('read')
   assert.ok(read)
@@ -134,6 +140,7 @@ test('lemonMemory Remote contribution 与宿主方法对齐', () => {
     'addUserSource',
     'confirmUserPattern',
     'expireUserCognition',
+    'searchEntries',
   ]) {
     const item = byMethod.get(method)
     assert.ok(item, method)

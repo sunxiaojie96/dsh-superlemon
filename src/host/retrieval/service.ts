@@ -147,6 +147,7 @@ function runSearch(
   built: ReturnType<typeof buildIndex>,
   normalized: NormalizedSearchInput,
   tokenizer: Tokenizer,
+  limit: number = normalized.limit,
 ): SearchResult {
   const ranked = searchBuilt(built, normalized.query, tokenizer)
   const query = normalized.query.toLowerCase()
@@ -171,7 +172,7 @@ function runSearch(
   })
 
   const tokens = [...new Set(tokenizer(normalized.query))]
-  const hits: SearchHit[] = filtered.slice(0, normalized.limit).map(({ doc, score }) => {
+  const hits: SearchHit[] = filtered.slice(0, limit).map(({ doc, score }) => {
     const hit: SearchHit = {
       id: doc.id,
       module: doc.module,
@@ -204,4 +205,19 @@ export async function searchMemory(root: string, input: SearchInput): Promise<Se
   const normalized = normalizeSearchInput(input)
   const built = await getRetrievalIndex(root)
   return runSearch(built, normalized, defaultTokenizer)
+}
+
+/**
+ * 面板搜索：召回、过滤和排序与 searchMemory 完全相同，但不按工具上限截断。
+ *
+ * 面板还要在原地继续按月/分组等筛选，因此先返回完整有序命中，
+ * 让调用方筛选时保留这里的相关度顺序。
+ */
+export async function searchMemoryAll(
+  root: string,
+  input: Pick<SearchInput, 'query' | 'modules'>,
+): Promise<SearchResult> {
+  const normalized = normalizeSearchInput(input)
+  const built = await getRetrievalIndex(root)
+  return runSearch(built, normalized, defaultTokenizer, Number.POSITIVE_INFINITY)
 }

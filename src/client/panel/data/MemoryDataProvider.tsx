@@ -12,6 +12,8 @@ import type {
   LemonMemoryEntryDetail,
   LemonMemoryEntrySummary,
   LemonMemoryRemoveResult,
+  LemonMemorySearchInput,
+  LemonMemorySearchResult,
   LemonMemoryCatalog,
   LemonMemoryUpdatePatch,
   LemonOpenLoopRemoveInput,
@@ -30,6 +32,8 @@ export interface MemoryDataValue {
   loading: boolean
   error: string | null
   reload: () => void
+  /** 统一词法搜索：与 Agent 搜索共用宿主引擎，返回全部有序命中。 */
+  searchEntries: (input: LemonMemorySearchInput) => Promise<LemonMemorySearchResult>
   readDetail: (path: string) => Promise<LemonMemoryEntryDetail>
   updateEntry: (
     path: string,
@@ -143,6 +147,11 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
   )
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), [])
+
+  const searchEntries = useCallback(
+    (input: LemonMemorySearchInput): Promise<LemonMemorySearchResult> => client.searchEntries(input),
+    [client],
+  )
 
   const updateEntry = useCallback(
     async (
@@ -340,6 +349,7 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
       loading,
       error,
       reload,
+      searchEntries,
       readDetail,
       updateEntry,
       removeEntry,
@@ -357,6 +367,7 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
       loading,
       error,
       reload,
+      searchEntries,
       readDetail,
       updateEntry,
       removeEntry,

@@ -8,6 +8,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { LemonOpenLoopUpdateInput } from '../../../../shared/memory.ts'
 import { useMemoryData } from '../../data/MemoryDataProvider.tsx'
+import type { PanelSearchFn } from '../../data/panel-search.ts'
 import { fill } from '../../utils/format.ts'
 import { toListItem, toLoaded } from '../model/adapters.ts'
 import type { LoadedLoop, LoopListItem } from '../model/types.ts'
@@ -20,6 +21,7 @@ export interface OpenLoopsState {
   /** 非致命提示：诊断信息，例如某个文件校验不过。 */
   warning: string | null
   reload: () => void
+  searchEntries: PanelSearchFn
   details: ReadonlyMap<string, LoadedLoop>
   detailLoading: string | null
   detailError: { id: string; message: string } | null
@@ -32,8 +34,16 @@ export interface OpenLoopsState {
 }
 
 export function useOpenLoops(t: (key: string) => string): OpenLoopsState {
-  const { catalog, loading, error, reload, readDetail, removeOpenLoop, updateOpenLoop } =
-    useMemoryData()
+  const {
+    catalog,
+    loading,
+    error,
+    reload,
+    searchEntries,
+    readDetail,
+    removeOpenLoop,
+    updateOpenLoop,
+  } = useMemoryData()
 
   const [details, setDetails] = useState<Map<string, LoadedLoop>>(new Map())
   const [detailLoading, setDetailLoading] = useState<string | null>(null)
@@ -134,6 +144,7 @@ export function useOpenLoops(t: (key: string) => string): OpenLoopsState {
     error: fatal,
     warning,
     reload,
+    searchEntries,
     details,
     detailLoading,
     detailError,

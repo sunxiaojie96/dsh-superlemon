@@ -115,13 +115,19 @@ test('searchDocuments: 标题优先、模块/标签/状态过滤与 limit', () =
   assert.ok(limited.total > 1)
 })
 
-test('searchDocuments: 多词默认 AND，缺任一词不返回', () => {
-  const both = searchDocuments(DOCS, { query: '关系图 高亮' })
-  assert.ok(both.hits.length > 0)
-  assert.ok(both.hits.every((hit) => hit.id !== 'E1'))
+test('searchDocuments: 多词按 OR 召回，部分命中仍返回并由相关词排在前面', () => {
+  const ranked = searchDocuments(DOCS, { query: '关系图 高亮' })
+  assert.equal(ranked.hits[0]?.id, 'K1')
+  // E1 只命中「高亮」也应返回，不再因为缺少「关系图」被整条筛掉。
+  assert.ok(ranked.hits.some((hit) => hit.id === 'E1'))
 
-  const missing = searchDocuments(DOCS, { query: '关系图 会话' })
-  assert.equal(missing.hits.length, 0)
+  const partial = searchDocuments(DOCS, { query: '关系图 会话' })
+  const ids = partial.hits.map((hit) => hit.id)
+  assert.ok(ids.includes('K1'))
+  assert.ok(ids.includes('K2'))
+
+  const withUnmatched = searchDocuments(DOCS, { query: '关系图 完全不存在的词' })
+  assert.ok(withUnmatched.hits.some((hit) => hit.id === 'K1'))
 })
 
 test('searchDocuments: 摘要包含命中词，且不是整条正文', () => {

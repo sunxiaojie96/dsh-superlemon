@@ -21,8 +21,10 @@ import { OpenLoopsStore } from './memory/open-loops.ts'
 import type { OpenLoopSummary } from './memory/open-loops.ts'
 import { UserStore } from './memory/user.ts'
 import type { UserSummary } from './memory/user.ts'
+import { FieldError, ValidationError } from './memory/errors.ts'
 import { markRemoteMethods } from './typert/mark-remote.ts'
-import { diagnoseQueries, getLastQuery, recentUserQueries } from './retrieval/index.ts'
+import { diagnoseQueries, getLastQuery, recentUserQueries, searchMemoryAll } from './retrieval/index.ts'
+import type { SearchModuleId } from './retrieval/index.ts'
 import type { DshSessionEvent } from './agent/contracts.ts'
 import type { LemonRetrievalRun } from '../shared/retrieval.ts'
 import { getRetrievalRun, listRetrievalRuns } from './retrieval/runs.ts'
@@ -43,8 +45,12 @@ import { normalizeContextSettings } from './config.ts'
 import type {
   LemonMemoryEntryDetail,
   LemonMemoryEntrySummary,
+  LemonMemoryModule,
   LemonMemoryMetric,
   LemonMemoryRemoveResult,
+  LemonMemorySearchHit,
+  LemonMemorySearchInput,
+  LemonMemorySearchResult,
   LemonMemoryCatalog,
   LemonMemoryStatus,
   LemonMemoryUpdatePatch,
@@ -71,6 +77,24 @@ import type {
   LemonUserUpdateInput,
   LemonTokenDebugResult,
 } from '../shared/memory.ts'
+
+const SEARCH_MODULE_BY_MEMORY: Record<LemonMemoryModule, SearchModuleId> = {
+  knowledge: 'knowledge',
+  experience: 'experience',
+  userCognition: 'user',
+  openLoops: 'open_loops',
+  records: 'records',
+}
+
+const MEMORY_MODULE_BY_SEARCH: Record<SearchModuleId, LemonMemoryModule> = {
+  knowledge: 'knowledge',
+  experience: 'experience',
+  user: 'userCognition',
+  open_loops: 'openLoops',
+  records: 'records',
+}
+
+const LEMON_MEMORY_MODULES = Object.keys(SEARCH_MODULE_BY_MEMORY) as LemonMemoryModule[]
 
 interface WorkspaceEntity {
   id: string
@@ -461,6 +485,52 @@ export class LemonMemoryService extends TypertRemoteService {
       throw new Error(status.diagnostic ?? '未找到记忆库')
     }
     return new UserStore(status.memoryRoot)
+  }
+
+  /**
+   * 面板统一搜索入口。
+   *
+   * 与 Agent 的 lemon_memory_search 共用词法检索、精确加分和排序，
+   * 但不套用工具的 limit，让面板先拿到完整有序命中，再做月/分组过滤。
+   */
+  async searchEntries(
+    input: LemonMemorySearchInput,
+    workspaceId?: string,
+  ): Promise<LemonMemorySearchResult> {
+    if (typeof input !== 'object' || input === null) {
+      throw new ValidationError([new FieldError('input', '必须是对象')])
+    }
+    let modules: SearchModuleId[] | undefined
+    if (input.modules !== undefined) {
+      if (!Array.isArray(input.modules)) {
+        throw new ValidationError([new FieldError('modules', '必须是数组')])
+      }
+      const seen = new Set<LemonMemoryModule>()
+      for (const module of input.modules) {
+        if (typeof module !== 'string' || !(LEMON_MEMORY_MODULES as readonly string[]).includes(module)) {
+          throw new ValidationError([
+            new FieldError('modules', `只能是 ${LEMON_MEMORY_MODULES.join('/')}`),
+          ])
+        }
+        seen.add(module as LemonMemoryModule)
+      }
+      if (seen.size > 0) modules = [...seen].map((module) => SEARCH_MODULE_BY_MEMORY[module])
+    }
+
+    const status = await this.status(workspaceId)
+    if (!status.ok || status.memoryRoot === null) {
+      throw new Error(status.diagnostic ?? '未找到记忆库')
+    }
+    const result = await searchMemoryAll(status.memoryRoot, {
+      query: input.query,
+      ...(modules === undefined ? {} : { modules }),
+    })
+    const hits: LemonMemorySearchHit[] = result.hits.map((hit) => ({
+      id: hit.id,
+      module: MEMORY_MODULE_BY_SEARCH[hit.module],
+      score: hit.score,
+    }))
+    return { hits, total: result.total }
   }
 
   /**
@@ -985,6 +1055,7 @@ markRemoteMethods(LemonMemoryService.prototype, [
   'retrievalRuns',
   'modelCatalog',
   'catalog',
+  'searchEntries',
   'read',
   'update',
   'removeEntry',

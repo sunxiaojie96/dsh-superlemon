@@ -16,6 +16,8 @@ import type {
   LemonMemoryRemoveResult,
   LemonMemoryCatalog,
   LemonMemoryStatus,
+  LemonMemorySearchInput,
+  LemonMemorySearchResult,
   LemonMemoryUpdatePatch,
   LemonMemoryWorkspaceOverview,
   LemonOpenLoopRemoveInput,
@@ -61,6 +63,7 @@ export interface LemonMemoryClient {
   retrievalRuns(): Promise<LemonRetrievalRun[]>
   modelCatalog(): Promise<DshModelCatalog>
   catalog(): Promise<LemonMemoryCatalog>
+  searchEntries(input: LemonMemorySearchInput): Promise<LemonMemorySearchResult>
   read(path: string): Promise<LemonMemoryEntryDetail>
   update(path: string, version: string, patch: LemonMemoryUpdatePatch): Promise<LemonMemoryEntryDetail>
   removeEntry(path: string, version: string): Promise<LemonMemoryRemoveResult>
@@ -87,6 +90,10 @@ export interface LemonMemoryRemote {
   retrievalRuns(): Promise<RemoteResult<LemonRetrievalRun[]>>
   modelCatalog(): Promise<RemoteResult<DshModelCatalog>>
   catalog(workspaceId?: string): Promise<RemoteResult<LemonMemoryCatalog>>
+  searchEntries(
+    input: LemonMemorySearchInput,
+    workspaceId?: string,
+  ): Promise<RemoteResult<LemonMemorySearchResult>>
   read(path: string, workspaceId?: string): Promise<RemoteResult<LemonMemoryEntryDetail>>
   update(
     path: string,
@@ -158,6 +165,8 @@ export function createLemonMemoryClient(
     retrievalRuns: async () => unwrapRemote(requireRemote().retrievalRuns()),
     modelCatalog: async () => unwrapRemote(requireRemote().modelCatalog()),
     catalog: async () => unwrapRemote(requireRemote().catalog(getWorkspaceId())),
+    searchEntries: async (input) =>
+      unwrapRemote(requireRemote().searchEntries(input, getWorkspaceId())),
     read: async (path) => unwrapRemote(requireRemote().read(path, getWorkspaceId())),
     update: async (path, version, patch) =>
       unwrapRemote(requireRemote().update(path, version, patch, getWorkspaceId())),

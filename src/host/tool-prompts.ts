@@ -25,7 +25,7 @@ export const GROUP_HELP = OPEN_LOOP_GROUPS.map((group) => {
 export const TOOL_PROMPTS = {
   lemon_memory_search:
     '检索记忆库，返回匹配条目的摘要、id 和当前 version。\n' +
-    '搜索机制为 AND：所有输入的关键词都会参与匹配，关键词越多筛选越严。关键词用空格或逗号分隔；需要覆盖同义说法或不同名称时，分开多次搜索。',
+    '搜索机制为 OR：命中任一分词即可返回，命中多个词的结果通常更靠前。关键词用空格或逗号分隔；建议用具体的关键词，可同时带上同义说法或相关线索。',
   lemon_memory_get:
     '按 id 读取一条记忆条目的完整正文、来源和当前 version。',
   lemon_memory_list:

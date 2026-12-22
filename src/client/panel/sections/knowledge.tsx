@@ -9,7 +9,9 @@ export function KnowledgeSection({ t, active, focus }: SectionProps) {
   const data = useMemoryModule('knowledge', t)
   return (
     <MemoryModuleView
+      module="knowledge"
       config={knowledgeConfig}
+      searchEntries={data.searchEntries}
       t={t}
       items={data.items}
       loading={data.loading}

@@ -25,6 +25,8 @@ import { DEFAULT_THRESHOLD, isDueSoon, isOverdue, scoreLoop, sortLoops, todayIso
 import type { LoopFilter, LoopGroup, LoopListItem, LoopSort } from '../model/types.ts'
 import type { OpenLoopsState } from '../data/useOpenLoops.ts'
 import { useFlashFocus } from '../../useFlashFocus.ts'
+import { selectRankedItems } from '../../data/panel-search.ts'
+import { usePanelSearch } from '../../data/usePanelSearch.ts'
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
@@ -50,6 +52,7 @@ export function OpenLoopsView({ t, data, focus, active: tabActive }: OpenLoopsVi
     error,
     warning,
     reload,
+    searchEntries,
     details,
     detailLoading,
     detailError,
@@ -97,23 +100,21 @@ export function OpenLoopsView({ t, data, focus, active: tabActive }: OpenLoopsVi
     return set
   }, [attention])
 
+  const searching = query.trim() !== ''
+  const searchResult = usePanelSearch(searchEntries, 'openLoops', query, items)
+
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    let list = items.filter((item) => (filter === 'all' ? item.group !== 'N' : item.group === filter))
-
-    if (needle !== '') {
-      list = list.filter((item) => {
-        return (
-          item.title.toLowerCase().includes(needle) ||
-          item.preview.toLowerCase().includes(needle) ||
-          item.id.toLowerCase().includes(needle) ||
-          item.tags.some((tag) => tag.toLowerCase().includes(needle))
-        )
-      })
+    if (!searching) {
+      const list = items.filter((item) => (filter === 'all' ? item.group !== 'N' : item.group === filter))
+      return sortLoops(list, sort, today)
     }
-
-    return sortLoops(list, sort, today)
-  }, [filter, items, query, sort, today])
+    return selectRankedItems(
+      items,
+      searchResult.hitIds,
+      (item) => item.id,
+      (item) => (filter === 'all' ? item.group !== 'N' : item.group === filter),
+    )
+  }, [filter, items, searchResult.hitIds, searching, sort, today])
 
   const selected = visible.find((item) => item.id === selectedId) ?? visible[0] ?? null
   const selectedScore = selected ? (scoreById.get(selected.id) ?? 0) : 0
@@ -226,6 +227,14 @@ export function OpenLoopsView({ t, data, focus, active: tabActive }: OpenLoopsVi
         </div>
       ) : null}
       {warning !== null ? <div className="dmp-module-banner is-warning">{warning}</div> : null}
+      {searchResult.error !== null ? (
+        <div className="dmp-module-banner is-danger">
+          <span>{fill(t('modules.searchFailed'), searchResult.error)}</span>
+          <button type="button" className="dmp-mem-action" onClick={searchResult.retry}>
+            {t('modules.retry')}
+          </button>
+        </div>
+      ) : null}
 
       <StatsPanel items={stats} />
 
@@ -266,6 +275,8 @@ export function OpenLoopsView({ t, data, focus, active: tabActive }: OpenLoopsVi
           t={t}
           onDelete={(item) => void removeLoop(item)}
           flashId={flashId}
+          searching={searchResult.loading}
+          sortDisabled={searching}
         />
 
         {selected === null ? (

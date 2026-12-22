@@ -9,7 +9,9 @@ export function ExperienceSection({ t, active, focus }: SectionProps) {
   const data = useMemoryModule('experience', t)
   return (
     <MemoryModuleView
+      module="experience"
       config={experienceConfig}
+      searchEntries={data.searchEntries}
       t={t}
       items={data.items}
       loading={data.loading}

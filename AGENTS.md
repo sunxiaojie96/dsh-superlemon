@@ -1,0 +1,108 @@
+# AGENTS.md
+
+本文件写给在本仓库工作的编码 Agent，本文件是导航和硬性约定，不是百科，具体实现细节以对应源码和文档为准。
+凡是新增、完善或修改了功能，都必须在同一次改动中同步更新本文件，让功能地图、命令、规范等描述与代码保持一致；这是硬性规则，不单独补文档。
+如果发现本文件与代码或可复现的结果不一致，以实际代码为准，并顺手更新本文件。
+
+## 项目速览
+
+Super Lemon（包名 `dsh-superlemon`）是 DeepSeek Harness 的长期记忆与自动化插件，包含宿主（Node.js）和浏览器（React）两端：
+
+- 长期记忆：用户认知、知识、经验、日记录、事件流（未决事项），以工作区内的 Markdown 和 frontmatter 为唯一事实来源。
+- 记忆增强：相关检索、工具、系统提示词与每轮上下文注入。
+- 自动化：脚本任务 Job（代码中的 `watchdog`）和 AI Worker，支持定时触发、文件变化时触发、上游任务完成后触发以及为自己安排下一次醒来。
+- 一个统一面板，负责查看和编辑记忆、事件流、日记录、Job、Worker 和设置。
+
+## 常用命令
+
+需要 Node.js `>= 22`，包管理器和版本以 `package.json` 的 `packageManager` 为准（当前为 npm `10.9.4`）。仓库提交了 `package-lock.json`，安装依赖和运行脚本都用 npm，不要混用 pnpm 或 yarn。脚本名称和行为以 `package.json` 的 `scripts` 与 `scripts/` 下的实现为准，不要凭记忆套用其他仓库的命令。
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm ci` | 按 lockfile 安装依赖 |
+| `npm run typecheck` | 严格类型检查，不产出文件 |
+| `npm test` | 用 esbuild 打包测试入口，再用 `node --test` 串行执行 |
+| `npm run build` | 清理并生成 `dist/` |
+| `npm run dev` | 监听源码增量构建并触发热更新，需当前 profile 以 `link:` 引用本目录并启用相应 HMR 插件 |
+| `npm pack --dry-run` | 检查会进入 npm 发布包的文件 |
+
+`dist/`、`.test-dist/`、`node_modules/` 是生成目录，不手改、不提交。测试使用 Node 内置的 `node:test` 和 `node:assert/strict`，新增 `tests/*.test.ts` 后必须在 `tests/all.test.ts` 中 import，否则不会被执行。测试只用临时目录，不依赖真实用户工作区，不访问外网。
+
+## 功能地图
+
+### 总体结构
+
+- `src/index.ts`：宿主入口。定义配置 schema，注册记忆服务、提示词、工具、上下文注入、内置技能、脚本任务和 Worker。
+- `src/client/index.tsx`：浏览器入口，只负责注册侧边栏入口和主面板；面板内部按页签拆在 `src/client/panel/`，顶层页签登记在 `src/client/panel/tabs.ts`。
+- `src/host/`：只在 Node 运行；`src/client/`：只在浏览器运行，不能导入 Node 专有模块；`src/shared/`：两端共享的类型、契约与纯逻辑，不依赖任何一端专有 API，也不产生副作用。共享的评分、格式和默认值只保留一份实现，宿主和客户端都从这里引用。
+- 宿主通过 Typert Remote 向客户端暴露命名空间，客户端调用集中在 `src/client/data/`。改动共享类型或远程接口时，要同时核对宿主实现、客户端调用和两侧共用的契约。
+- 目前约定集中在本文件。如果某个子目录以后形成独立且较长的规则，可以在该目录放自己的 `AGENTS.md`，根文件只保留入口。
+
+### 按功能查找
+
+- 记忆存储（用户认知、知识、经验、日记录、事件流）：`src/host/memory/`，含各类型的读写、校验、版本号、写入日志、文件锁和目录布局；`src/host/file-base/` 是文档与 Markdown 基础层；服务入口是 `src/host/lemon-memory-service.ts`。共享格式在 `src/shared/memory.ts`、`open-loops.ts`、`open-loops-scoring.ts`、`user-cognition.ts`。用户认知更新支持整组替换 `sources`，并可显式传 `sourceDate` 保留来源日期。界面在 `src/client/panel/memory/`、`open-loops/`、`records/`、`relation/`。测试主要是 `tests/` 下的 `knowledge`、`experience`、`user`、`records`、`open-loops*`、`loop-*`、`record-plan`、`relation-graph`。
+- Agent 工具、提示词与上下文注入：工具在 `src/host/agent/`（`tools.ts`、`open-loops-tools.ts`、`tool-mode.ts`、`records.ts` 等），提示词在 `prompt.ts`、`src/host/prompts.ts`、`src/host/tool-prompts.ts`，上下文组装在 `src/host/agent/context.ts` 与 `src/host/memory/context.ts`，意图规划在 `planner.ts`。`lemon_memory_list` 是只读工具，按模块分页列出全部摘要，不返回正文或文件路径，适合完整遍历；`lemon_memory_search` 按关键词检索。界面在 `src/client/retrieval/`、`src/client/conversation/`、`src/client/token-debug/`。测试如 `agent-tools`、`open-loop-tools`、`tool-mode`、`tool-prompts`、`context`、`memory-budget`、`planner`、`retrieval-gating`、`memory-activity*`。
+- 相关检索：`src/host/retrieval/`，负责分词、切分、索引、缓存、指纹、相关度计算、运行记录与诊断；关键词规则在 `src/shared/query.ts`，展示元数据在 `src/shared/retrieval.ts`。测试如 `retrieval*`、`related*`、`query`。`lemon_memory_search` 使用 OR 召回：命中任一分词即返回，再由 BM25 与标题/标签加权排序；不要改回严格 AND。自动相关记忆走独立的 relaxed 模式（OR 召回 + 覆盖度门槛），两者不要混用。面板的知识、经验、用户认知、日记录、事件流五个页签在查询非空时统一经 Remote `lemonMemory.searchEntries` 调用宿主 `searchMemoryAll`，共用同一套词法相关度排序且不套用工具的单次 50 条上限；客户端 `src/client/panel/data/usePanelSearch.ts` 负责快照、防旧响应覆盖、错误与重试，`panel-search.ts` 只按宿主命中顺序取条目并应用页签、月份或分组过滤，不再做本地子串兜底匹配。空查询保留各页签原有筛选与排序。检索逻辑必须可解释，新增或调整过滤、评分规则要有可复现的测试用例。
+- 脚本任务 Job（内部名 `watchdog`）：`src/host/watchdog/` 包含生命周期注册、控制客户端、后台调度进程 `daemon/`、执行器、任务定义、状态与台账、日志、远程接口和工具；`src/host/watchdog/triggers/` 是任务自己的触发接入。契约在 `src/shared/watchdog.ts`。界面在 `src/client/panel/watchdog/`、`src/client/panel/schedule/`，客户端调用在 `src/client/data/lemon-watchdog-*.ts`。测试如 `watchdog*`、`job-done`、`schedule-model`。
+- Worker：`src/host/worker/` 包含注册、服务、定义、会话、执行、运行记录、工具与远程接口；`register.ts` 接入插件生命周期，调度 leader 判定与脚本任务协作；模型目录在 `src/host/model-catalog.ts`。契约在 `src/shared/worker.ts` 和 `src/shared/model-catalog.ts`。界面在 `src/client/panel/worker/`，客户端调用在 `src/client/data/lemon-worker-*.ts`。测试如 `workers`、`worker-*`、`conversation`、`session-row`、`model-catalog`。
+- 触发方式：Worker 侧的引擎、解析与各类触发在 `src/host/triggers/`，通用类型在 `src/shared/trigger.ts`，展示名称在 `src/client/panel/trigger/labels.ts` 和 `src/client/panel/i18n/trigger.ts`。新增一种触发方式通常要同时改动共享类型、宿主解析与引擎、调度接入、客户端标签与文案、内置技能参考和测试；测试可参考 `trigger-engine`、`self-wake`、`job-done`、`schedule-model`。
+- 配置与设置：配置 schema 和默认值在 `src/index.ts` 的 `Config`，读取整理在 `src/host/config.ts`，宿主与客户端共用的默认值和选项在 `src/shared/settings.ts`。设置在 `src/client/panel/settings/`，文案在 `src/client/panel/i18n/settings.ts` 与 `locale/`。新增配置要同时考虑默认值、校验、设置界面、中英文案、README 和测试，并兼容已有 profile。
+- 面板外壳与通用交互：`src/client/index.tsx`、`src/client/panel/MemoryPanel.tsx`、`tabs.ts`、`sections/`、`components/`、`tip/`、`ui/` 以及 `src/client/ui/` 下的通知组件。界面文案分散在 `src/client/panel/i18n/`、各模块自己的语言文件和 `locale/zh.json`、`locale/en.json`，改动时中英文要同步。
+- 内置技能：`skills/lemon-work-creator/`，由 `src/host/skills.ts` 注册，构建时复制到 `dist/skills/`。修改技能正文、参考资料或触发方式说明后，同步更新 `tests/skills.test.ts` 和相关文档。
+- 构建与发布：`scripts/build.mjs` 生成 `dist/index.js`、`dist/client.js`、`dist/watchdog-daemon.js` 及分词器 wasm、内置技能；`scripts/build-options.mjs` 是共用打包选项；`scripts/dev.mjs` 负责开发监听；`scripts/test.mjs` 是测试入口；`cordis.patch.yml` 是插件 bundle patch，开发模式会临时写入重建标记，提交前要清理；`package.json` 是命令和发布清单的入口。
+
+## 开发规范
+
+### 代码与类型
+
+- 遵循仓库的严格 TypeScript 配置（含 `exactOptionalPropertyTypes`、`noUncheckedIndexedAccess`、`verbatimModuleSyntax`），避免 `any` 和无理由的类型断言；仅类型导入使用 `import type`。
+- 沿用现有风格：两空格缩进、单引号、不写分号；源码内相对导入保留 `.ts` / `.tsx` 扩展名。
+- 注释和界面文案以中文为主；工具名、错误信息、提示词和面向贡献者的名称保持两端一致。
+- 改动保持小而聚焦，不顺手重构无关代码。注释解释为什么这样做、有什么隐含契约，不复述代码表面在做什么。
+- 优先使用已有依赖和小范围实现。新增依赖或第三方素材要说明必要性、许可证与来源，并更新 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。许可证信息以 [LICENSE](LICENSE) 为准。
+
+### 数据与安全边界
+
+- 记忆是用户资产。改动数据格式时保留对已有 Markdown、frontmatter 和目录布局的兼容；写入继续走现有校验、版本检查和并发保护，不要绕过。
+- 文件写入和路径处理必须留在目标工作区或插件约定的数据目录内，不要绕过 `memoryDir` 校验或宿主权限边界。工具权限档位、错误信息和预算限制属于行为契约，不能只改提示词。
+- 涉及记忆数据格式、配置默认值或目录布局、工具权限或对外接口、引入新依赖等影响面较大的改动，先说明方案和影响，得到确认后再动手。
+- `.lemon/` 可能包含个人记忆、对话摘要和运行日志，禁止提交，也不要粘贴到 issue、PR 或测试里。测试先用临时目录构造数据，并清理干净。
+- 涉及子进程、持久化状态和并发的改动（Job、Worker、调度、运行记录），优先补异常路径和重启恢复场景的测试。
+
+### 界面约定
+
+- 同一类控件在不同面板和模块间保持同一套视觉规格：尺寸、圆角、激活态、计数和辅助文字的处理一致。主模块页签用底部指示线，筛选页签用胶囊，详情弹窗的页签可以沿用底部指示线；语义不同的控件不强行合并。
+- 同一信息在一个面板里只出现一处：筛选页签已经带计数时，不在页签上方再放一组状态汇总胶囊，顶部只保留操作按钮。只有状态会影响操作安全时，才保留一条简短提示。
+- 用整体表面色差、四边均匀的描边、字重、颜色或图标表达层级和选中，不做单边加粗、单边亮色描边或局部发光边。键盘焦点的 `:focus-visible` 轮廓必须保留。
+- 可折叠区域在折叠状态下，点击折叠条的任意内容（文字、摘要、整行）都能展开或收起；展开后的正文里，按钮和链接等独立操作不能被整块点击拦截。
+- 面向用户的说明用自然语言描述功能，例如“定时触发、文件变化时触发、上游任务完成后触发、为自己安排下一次醒来”，不要直接堆 `cron`、`file-change`、`worker-done`、`job-done`、`self-wake` 这类内部标识；配置字段、开发者参考和技能里的准确键名与取值仍保留代码化名称，方便复制和校验。
+
+### 文档约定
+
+- [README.md](README.md) 只介绍产品和用法：功能是什么、如何安装和上手、数据放在哪里、可信边界和运行方式。开发环境、命令、调试方法、源码结构和实现位置放在 [CONTRIBUTING.md](CONTRIBUTING.md)，README 最多保留一句参与贡献的入口。
+- [CHANGELOG.md](CHANGELOG.md) 只保留各版本的发版说明，由维护者在发版时统一整理，普通改动不需要更新它。
+- `docs/` 存放随包发布的文档、截图等资料。新增或修改资料时保持相对链接有效，内容脱敏，并确认会进入发布包。
+
+## 提交规范
+
+- 提交信息采用 Conventional Commits 风格：`<type>(<scope>): <subject>`，scope 可省略。常用 type 有 `feat`、`fix`、`docs`、`refactor`、`test`、`chore`、`perf`；scope 写功能领域，如 `memory`、`retrieval`、`agent`、`worker`、`watchdog`、`panel`、`settings`、`docs`。标题沿用仓库习惯，用英文祈使句、简短、小写开头、不加句号，例如 `fix(memory): reject stale writes on concurrent edits`、`feat(worker): add manual run from the panel`。正文说明为什么改、行为有什么变化以及验证方式；破坏性变更在 type 后加 `!`，或在正文写 `BREAKING CHANGE:`。
+- 一个提交只做一件事，不混入无关的格式化或重构。每个提交都应通过 `npm run typecheck`、`npm test` 和 `npm run build`；只改文档时至少核对链接和命令是否准确。
+- 不要提交生成物和本地数据：`dist/`、`.test-dist/`、`node_modules/`、`.lemon/`、`.npm-cache/`、`coverage/`、`*.log`、`*.tsbuildinfo` 等。不要提交密钥、私有路径、运行日志或任何真实用户数据。
+- `package-lock.json` 由 npm 维护，不手工编辑；依赖变化通过 npm 更新并一并提交。
+- 提交前查看 `git status` 和 `git diff`，只纳入本次任务相关的文件，不顺手提交或回退工作区里原有的改动。自动化 Agent 只在用户明确要求时执行 commit、push、打 tag 或发布；不擅自 amend 或 force-push 已推送的提交，不修改 git remote。版本号、发版说明和发布操作由维护者负责。
+- 提交 PR 时说明问题背景、行为变化、验证方式和已知限制。涉及界面的改动附修改前后的截图，并说明验证过的 DSH 版本与主题。
+
+## 验证与交付
+
+- 新行为先补测试；缺陷修复先复现问题，再补一条修复前失败、修复后通过的回归用例。新增测试文件记得在 `tests/all.test.ts` 登记。
+- 按改动类型完成验证：
+
+| 改动类型 | 至少验证什么 |
+| --- | --- |
+| 文档、注释 | 核对相对链接、命令和描述与代码是否一致 |
+| 代码 | `npm run typecheck`、`npm test`、`npm run build` |
+| 配置、共享契约、远程接口、文案 | 除类型检查、测试和构建外，同时检查宿主、客户端、中英文案、文档和对应测试 |
+| 界面、交互 | 除上述检查外，在运行中的 DSH 里实际操作验证交互和样式，附修改前后截图；单测或构建通过不代表界面已验证 |
+
+- 没有运行的验证要在交付时如实说明原因和影响，不能用类型检查、构建或 mock 测试代替真实运行确认。
+- 每次新增、完善或修改功能，都要在同一次改动里同步更新本文件：功能所在目录、入口、命令、规范等有变化就改对应段落，没有独立变化也要核对原有描述是否仍然准确。目录结构或贡献流程变化时，同时更新 [CONTRIBUTING.md](CONTRIBUTING.md)。功能改动没有同步更新本文件，视为未完成。
