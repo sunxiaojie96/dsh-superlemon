@@ -71,7 +71,7 @@ DSH_HOME="$TMP/home" dsh --profile smoke --dump-config
 
 正常发版流程：
 
-1. 在 `main` 上更新版本并写入对应版本的发布说明。`release.mjs` 只接受稳定的 `X.Y.Z` 版本，标签必须与 `package.json` 完全一致：
+1. 从最新的 `main` 建一个短命的发布分支，更新版本并写入对应版本的发布说明。`release.mjs` 只接受稳定的 `X.Y.Z` 版本，标签必须与 `package.json` 完全一致：
 
    ```bash
    npm version 0.0.2 --no-git-tag-version
