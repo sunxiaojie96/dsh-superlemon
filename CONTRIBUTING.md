@@ -25,6 +25,7 @@ npm run build
 | `npm run typecheck` | 对 `src/`、`tests/` 做严格 TypeScript 类型检查，不产出文件 |
 | `npm test` | 用 esbuild 打包测试入口，再以 Node 内置测试运行器串行执行 |
 | `npm run build` | 清理并生成 `dist/index.js`、`dist/client.js`、`dist/watchdog-daemon.js`、分词器 wasm 和内置技能 |
+| `npm run release:check -- vX.Y.Z` | 只读校验版本标签、包版本、lockfile 与 CHANGELOG 是否一致，并确认发布所需元数据齐全 |
 | `npm run dev` | 监听源码、locale 和插件图标，增量更新 `dist/` 并通知运行中的 DSH 热更新 |
 | `npm pack --dry-run` | 检查实际会进入 npm 发布包的文件 |
 
@@ -47,6 +48,43 @@ DSH_HOME="$TMP/home" dsh --profile smoke --dump-config
 
 确认安装成功、组合配置包含 `dsh-superlemon`，并检查发布包内有 [docs](docs/README.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、没有本机配置或构建缓存。再在隔离 profile 中短暂启动 Web 版，确认进程不报错并实际输出监听地址后正常退出。`pnpm` 在独立 profile 中可能提示宿主提供的 peer dependencies 未安装，这是安装器视角的警告；是否能在目标 DSH 版本中正常加载，仍以实际启动结果为准。不要把带访问令牌的启动日志提交到仓库或粘贴到 issue。
 
+### 发布新版本
+
+版本号、[CHANGELOG.md](CHANGELOG.md) 和是否发版由维护者决定。发布只通过推送 `vX.Y.Z` 形式的版本标签触发 [Release 工作流](.github/workflows/release.yml)，不要在本地执行 `npm publish`。日常提交和 pull request 由 [CI 工作流](.github/workflows/ci.yml) 使用 Node.js 24 执行 `npm ci`、类型检查、测试和构建。
+
+首次使用前需要维护者在仓库和 npm 完成两项配置：
+
+1. 在 GitHub 仓库的 **Settings → Environments** 新建名为 `release` 的环境，并添加 **Required reviewers**（至少一位维护者）。审批开关在 GitHub 上，不在代码里；没有配置必需审批人时，标签触发的发布作业可能直接运行。
+2. 在 npmjs.com 打开 `dsh-superlemon` 包的 **Settings → Trusted publishing**，选择 **GitHub Actions**，填写 Owner `sunxiaojie96`、Repository `dsh-superlemon`、Workflow filename `release.yml`、Environment name `release`。npm 只允许已经存在于 registry 的包配置 Trusted Publisher。
+
+发布作业不读取 `NPM_TOKEN` 或仓库 Secret，也不需要设置 `registry-url`：它使用 GitHub 签发的短期身份令牌换取 npm 发布凭据，自动生成 provenance 证明。请移除仓库里旧的 npm 发布 token，不要把它重新加回工作流。
+
+正常发版流程：
+
+1. 在 `main` 上更新版本并写入对应版本的发布说明。`release.mjs` 只接受稳定的 `X.Y.Z` 版本，标签必须与 `package.json` 完全一致：
+
+   ```bash
+   npm version 0.0.2 --no-git-tag-version
+   # 编辑 CHANGELOG.md，新增 "## [0.0.2] - YYYY-MM-DD" 非空段落
+   npm run release:check -- v0.0.2
+   npm run typecheck
+   npm test
+   npm run build
+   ```
+
+   校验会核对 `package.json` 的包名、版本、非 `private` 和 `repository.url`，`package-lock.json` 的顶层版本与根包版本，以及 CHANGELOG 中唯一且非空的对应段落。需要发布新版本时同时更新 `package.json` 和 `package-lock.json`，不要手改 lockfile。建议按上一节先在临时目录验证一次实际打包结果。
+2. 审阅并提交版本号和发布说明，推送到 `main`，确认 CI 通过。然后对确切的发布提交打带注释的标签并只推送这个标签：
+
+   ```bash
+   git tag -a v0.0.2 -m "SuperLemon v0.0.2"
+   git push origin v0.0.2
+   ```
+
+3. 在 GitHub Actions 打开 `Release` 运行，在 `release` 环境审批卡片中确认标签与提交后再批准。工作流会再次校验元数据，安装依赖、类型检查、运行测试和构建，然后用 npm `11.5.1`（满足 Trusted Publishing 的最低要求）执行 `npm publish --provenance --access public`。发布成功后，另一个仅有仓库内容写权限的作业会用 `CHANGELOG.md` 对应段落创建 GitHub Release。
+4. 核对 npm 包页面的版本、provenance 证明和 GitHub Releases 页面。也可用 `npm view dsh-superlemon@0.0.2 version gitHead dist.tarball` 核对版本、来源提交和压缩包地址。
+
+工作流可以安全重跑：若 npm 上的同一版本已由当前提交发布，会跳过重复发布；若该版本由其它提交发布则直接失败，不会覆盖，此时应提升版本号重新发布。GitHub Release 已存在时保留原内容。若发布在 npm 成功后、创建 Release 前中断，重新运行同一标签的流程即可补齐。缺少审批配置、Trusted Publisher 字段不一致或 npm 权限不足时，工作流会在发布步骤失败，不会改用长期 token 兜底。
+
 ### 在运行中的 DSH 里调试
 
 `npm run dev` 需要当前 profile 已通过 `link:` 引用本目录，并且宿主启用了 `dsh-client-hmr` 与 `dsh-hmr`。浏览器半边产物更新后会由客户端 HMR 自动替换；宿主半边更新后，脚本会在 `cordis.patch.yml` 顶部写入 `# dev rebuild #...` 注释来触发 profile 重组合，因此开发期间该文件会出现在 `git status` 中。提交前请移除这类本地时间戳标记，并只保留 patch 本身需要的内容；释放调试端口或运行 `Ctrl+C` 停止开发进程。完成后建议再执行一次 `npm run build`，确认干净构建成功。
@@ -65,7 +103,7 @@ DSH_HOME="$TMP/home" dsh --profile smoke --dump-config
 | `skills/` | 内置技能及其参考资料 | 构建会原样复制到 `dist/skills`；修改后更新技能测试与必要的说明 |
 | `docs/` | 随包发布的多语言文档、截图等资料 | 遵守 [文档约定](docs/README.md)；新增文件要相对链接有效、脱敏并确认进入发布包 |
 | `tests/` | 自动化测试和 fixture | 新行为先补测试；缺陷修复附带回归用例 |
-| `scripts/` | 构建、测试、开发与发布验证脚本 | 修改脚本后同时核对 `package.json` 的命令入口与贡献指南 |
+| `scripts/` | 构建、测试、开发脚本与发版元数据校验 | 修改脚本后同时核对 `package.json` 的命令入口与贡献指南；`release.mjs` 不访问网络、不改写仓库文件 |
 
 上下文注入的打分、预算和去重规则主要位于 `src/host/retrieval/`、`src/host/memory/context.ts` 和 `src/host/agent/context.ts`；调整实现时请同步核对用户可见的行为说明和测试。
 

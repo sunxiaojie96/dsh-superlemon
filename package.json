@@ -1,6 +1,6 @@
 {
   "name": "dsh-superlemon",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Super Lemon is a DSH plugin for long-term memory and automation: remember what matters, delegate repeatable work to Jobs, and tailor Workers that think and deliver for you.",
   "license": "MIT",
   "author": "sunxiaojie96",
@@ -72,6 +72,7 @@
     "test": "node scripts/test.mjs",
     "build": "node scripts/build.mjs",
     "prepack": "npm run build",
+    "release:check": "node scripts/release.mjs check --tag",
     "dev": "node scripts/dev.mjs",
     "dsh:web": "npx @deepseek-ai/dsh web"
   },

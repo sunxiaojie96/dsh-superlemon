@@ -23,6 +23,7 @@ Super Lemon（包名 `dsh-superlemon`）是 DeepSeek Harness 的长期记忆与�
 | `npm run typecheck` | 严格类型检查，不产出文件 |
 | `npm test` | 用 esbuild 打包测试入口，再用 `node --test` 串行执行 |
 | `npm run build` | 清理并生成 `dist/` |
+| `npm run release:check -- vX.Y.Z` | 校验版本标签、`package.json`、`package-lock.json` 和 `CHANGELOG.md` 是否一致 |
 | `npm run dev` | 监听源码增量构建并触发热更新，需当前 profile 以 `link:` 引用本目录并启用相应 HMR 插件 |
 | `npm pack --dry-run` | 检查会进入 npm 发布包的文件 |
 
@@ -50,7 +51,7 @@ Super Lemon（包名 `dsh-superlemon`）是 DeepSeek Harness 的长期记忆与�
 - 工作区启用：状态契约在 `src/shared/workspace-activation.ts`，持久化、旧数据迁移、删除自动停用和变更通知在 `src/host/workspace-activation.ts`，设置文件是 `~/.dsh-superlemon/settings.json`（`LEMON_WATCHDOG_HOME` 可覆盖整个全局目录），键是工作区的真实路径，不写进记忆库，也不随 profile 隔离。新工作区默认 `unconfigured` 且不启用；已有记忆或自动化数据、但设置里没有记录的旧工作区首次读取时自动登记为启用；明确停用的记录优先于旧数据，停用只保留数据、不删除任何记忆或定义。目录缺失会在状态读取和批量对账时把原来的 `enabled: true` 原子改为 `false`；`src/host/workspace-reconcile.ts` 在插件生命周期内每 5 秒对账一次当前 profile 的工作区注册，注册 id 消失且没有其它注册指向同一路径、连续两次确认后自动停用（过滤 Worker 自治空间），因此 DSH 删除工作区记录但保留目录也会关闭，重新添加同路径仍保持停用。`src/host/agent/tool-activation.ts` 为各 Agent 动态隐藏本插件的 `lemon_memory_*`、`lemon_open_loops_*`、`lemon_work_*` 工具并在执行前做全局兜底守卫；记忆注入与相关检索、面板的写操作、Worker 与脚本任务的服务层都按同一状态判断，脚本调度和 Worker 在停用时取消在跑任务并保留中断记录。工作区弹窗只有一份实现 `src/client/panel/components/WorkspacePicker.tsx`（远程切换由 `LemonMemoryService` 的 `workspaces`/`setWorkspaceActivation` 提供），通过 `variant` 复用两个入口：面板顶部标题栏的轻量触发按钮和设置页「工作区」组的描边按钮；弹窗 portal 到 `body` 并 fixed 定位，避免被设置卡片或滚动容器裁切。弹窗里当前工作区只用高亮标记，不额外放勾选图标；标题下说明“这里只决定面板查看和操作的工作区，对话中的记忆始终自动跟随各自所属的工作区”，列表底部说明开关控制对应工作区的启停、关闭会停止其中的任务并保留已有数据。面板选中的工作区只影响面板展示与操作，不会改变对话的记忆范围，也无需自动跟随当前会话；切换当前工作区或启停当前工作区后重取目录。设置页「工作区」组的说明文案同步解释这一范围划分和启停后果（`src/client/panel/i18n/settings.ts`、`src/client/index.tsx`）。设置页入口由 `src/client/panel/settings/ui/SettingsView.tsx` 接收当前工作区与 `onWorkspaceChange` 渲染，顶部「设置」入口在 `src/client/panel/components/ModuleHeader.tsx`，齿轮和文字位于同一个中性浮起面按钮里，沿用 DSH 侧边栏「新会话」按钮的视觉语言，但采用更紧凑的标题栏尺寸：32px 高、10px 圆角、14px 齿轮图标、13px/500/20px 文字、5px 图文间距和 6px 10px 内边距；底色 `--dsw-alias-button-elevated-fill`、悬停切换为 `--dsw-alias-button-floating-hover`、`--dsw-alias-border-l3` 描边和 `--dsw-alias-label-primary` 文字，不使用蓝色实心主按钮。`components/WorkspaceEmptyState.tsx` 的未启用、已停用和不可用状态都打开同一个弹窗，工作区目录缺失时开关禁用。测试见 `tests/workspace-activation.test.ts`。
 - 面板外壳与通用交互：`src/client/index.tsx`、`src/client/panel/MemoryPanel.tsx`、`tabs.ts`、`sections/`、`components/`、`tip/`、`ui/` 以及 `src/client/ui/` 下的通知组件。界面文案分散在 `src/client/panel/i18n/`、各模块自己的语言文件和 `locale/zh.json`、`locale/en.json`，改动时中英文要同步。
 - 内置技能：`skills/lemon-work-creator/`，由 `src/host/skills.ts` 注册，构建时复制到 `dist/skills/`。修改技能正文、参考资料或触发方式说明后，同步更新 `tests/skills.test.ts` 和相关文档。
-- 构建与发布：`scripts/build.mjs` 生成 `dist/index.js`、`dist/client.js`、`dist/watchdog-daemon.js` 及分词器 wasm、内置技能；`scripts/build-options.mjs` 是共用打包选项；`scripts/dev.mjs` 负责开发监听；`scripts/test.mjs` 是测试入口；`cordis.patch.yml` 是插件 bundle patch，开发模式会临时写入重建标记，提交前要清理；`package.json` 是命令和发布清单的入口。
+- 构建与发布：`scripts/build.mjs` 生成 `dist/index.js`、`dist/client.js`、`dist/watchdog-daemon.js` 及分词器 wasm、内置技能；`scripts/build-options.mjs` 是共用打包选项；`scripts/dev.mjs` 负责开发监听；`scripts/test.mjs` 是测试入口；`scripts/release.mjs` 校验 `vX.Y.Z` 稳定版本标签与包名、`package.json`、`package-lock.json` 顶层和根包版本、`repository.url`、`private` 标记及 `CHANGELOG.md` 对应段落，`check` 做校验、`notes` 输出该段发布说明，只读本地文件且不访问网络。`.github/workflows/ci.yml` 在推送到 `main` 和 pull request 时用 Node 24 跑 `npm ci`、类型检查、测试与构建，只读仓库内容。`.github/workflows/release.yml` 在推送 `v*.*.*` 标签时运行，发布作业位于 GitHub `release` 环境（需配置 required reviewers），只申请 `contents: read` 与 `id-token: write`，升级到 npm `11.5.1` 且不设置 `registry-url` 或任何 npm token，先校验元数据与构建再以 `npm publish --provenance --access public` 经 Trusted Publishing（OIDC）发布；同一版本已由同一提交发布时跳过重复发布，被其它提交占用则失败。`github-release` 作业依赖发布成功，只申请 `contents: write`，用 `scripts/release.mjs notes` 从 CHANGELOG 提取说明并创建 GitHub Release，已存在时不改动。两个工作流的第三方 action 固定到完整 commit SHA。npm 包侧 Trusted Publisher 需配置为 GitHub 仓库 `sunxiaojie96/dsh-superlemon`、工作流 `release.yml`、环境 `release`。`cordis.patch.yml` 是插件 bundle patch，开发模式会临时写入重建标记，提交前要清理；`package.json` 是命令和发布清单的入口。
 
 ## 开发规范
 
@@ -90,7 +91,7 @@ Super Lemon（包名 `dsh-superlemon`）是 DeepSeek Harness 的长期记忆与�
 - 一个提交只做一件事，不混入无关的格式化或重构。每个提交都应通过 `npm run typecheck`、`npm test` 和 `npm run build`；只改文档时至少核对链接和命令是否准确。
 - 不要提交生成物和本地数据：`dist/`、`.test-dist/`、`node_modules/`、`.lemon/`、`.npm-cache/`、`coverage/`、`*.log`、`*.tsbuildinfo` 等。不要提交密钥、私有路径、运行日志或任何真实用户数据。
 - `package-lock.json` 由 npm 维护，不手工编辑；依赖变化通过 npm 更新并一并提交。
-- 提交前查看 `git status` 和 `git diff`，只纳入本次任务相关的文件，不顺手提交或回退工作区里原有的改动。自动化 Agent 只在用户明确要求时执行 commit、push、打 tag 或发布；不擅自 amend 或 force-push 已推送的提交，不修改 git remote。版本号、发版说明和发布操作由维护者负责。
+- 提交前查看 `git status` 和 `git diff`，只纳入本次任务相关的文件，不顺手提交或回退工作区里原有的改动。自动化 Agent 只在用户明确要求时执行 commit、push、打 tag 或发布；不擅自 amend 或 force-push 已推送的提交，不修改 git remote。版本号、发版说明和发布决定由维护者负责；维护者推送版本标签后由 `Release` 工作流在人工审批后自动发布，不要用本地 `npm publish` 代替这条链路（除非维护者明确要求处理失败发布）。
 - 提交 PR 时说明问题背景、行为变化、验证方式和已知限制。涉及界面的改动附修改前后的截图，并说明验证过的 DSH 版本与主题。
 
 ## 验证与交付

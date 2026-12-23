@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      # 不配置 registry-url 或 NPM_TOKEN：npm 11.5.1+ 在干净的环境里自动走 OIDC。
+      - name: Install an npm CLI with Trusted Publishing support
+        run: npm install --global npm@11.5.1
+      - name: Install dependencies
+        run: npm ci
+      - name: Check release metadata
+        run: node scripts/release.mjs check --tag "$GITHUB_REF_NAME"
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build package
+        run: npm run build
+      - name: Check whether this version is already published
+        id: registry
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          published="$(npm view "dsh-superlemon@${version}" version 2>/dev/null || true)"
+          if [ -z "$published" ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(npm view "dsh-superlemon@${version}" gitHead 2>/dev/null || true)" = "$GITHUB_SHA" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "dsh-superlemon@${version} 已由当前提交发布，跳过重复发布。"
+          else
+            echo "::error::npm 已存在 dsh-superlemon@${version}，但不是由当前提交发布的，拒绝覆盖。"
+            exit 1
+          fi
+      - name: Publish with provenance
+        if: steps.registry.outputs.published != 'true'
+        run: npm publish --provenance --access public
+
+  github-release:
+    name: Create GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Write release notes from CHANGELOG
+        run: node scripts/release.mjs notes --tag "$GITHUB_REF_NAME" --out "$RUNNER_TEMP/release-notes.md"
+      - name: Create release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "GitHub Release ${GITHUB_REF_NAME} 已存在，保留原内容。"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --title "SuperLemon ${GITHUB_REF_NAME}" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
