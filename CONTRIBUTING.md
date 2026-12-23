@@ -9,6 +9,16 @@
 - 一个 pull request 尽量只解决一个问题。不要混入与主题无关的格式化或重构，不要提交个人 `.lemon` 数据、模型密钥、私有路径或运行日志。
 - 使用 AI 辅助完成贡献是可以的，但提交者需要对改动负责：理解代码、验证行为，并在 PR 中如实说明测试方式和 AI 参与程度。
 
+## 分支与协作
+
+仓库只长期保留 `main` 这一个分支，并保持它随时可发布。所有改动都通过短命的 pull request 分支合入：从最新的 `main` 建 `feat/...`、`fix/...`、`docs/...` 或 `chore/...` 分支，完成一个聚焦的改动并提交 PR；CI 通过、需要时完成评审后合并，再删除这个临时分支。没有上游写权限的贡献者在自己的 fork 里建同样的临时分支，再向上游 `main` 发起 PR。
+
+`main` 和版本标签由 GitHub 的 active ruleset 保护：
+
+- `main` 只能通过 pull request 合并，禁止直接推送、强制推送和删除；必须通过 GitHub Actions 的必需状态检查 `Typecheck, test and build`，且分支要先与最新的 `main` 同步。当前必需批准数为 0，方便唯一维护者合入自己的 PR；这不代表外部贡献不需要维护者审查，增加协作者后可以提高批准数。
+- 匹配 `refs/tags/v*.*.*` 的版本标签只允许仓库维护者创建、更新和删除。版本标签是发布凭据，不要为了试玩或标记临时提交而创建，也不要转发维护者的凭据给他人。
+- 保护规则在 GitHub 服务端生效，本地钩子是额外的检查而不能替代它；规则本身不代替本地 `typecheck`、测试、构建和文档同步。维护者需要调整保护时，应同步更新本节和 [AGENTS.md](AGENTS.md)。
+
 ## 开发环境
 
 需要 Node.js `>= 22` 和 npm `10.9.4`。仓库提交 `package-lock.json`，由 npm `10.9.4` 维护，请使用 npm 安装依赖：
@@ -50,7 +60,7 @@ DSH_HOME="$TMP/home" dsh --profile smoke --dump-config
 
 ### 发布新版本
 
-版本号、[CHANGELOG.md](CHANGELOG.md) 和是否发版由维护者决定。发布只通过推送 `vX.Y.Z` 形式的版本标签触发 [Release 工作流](.github/workflows/release.yml)，不要在本地执行 `npm publish`。日常提交和 pull request 由 [CI 工作流](.github/workflows/ci.yml) 使用 Node.js 24 执行 `npm ci`、类型检查、测试和构建。
+版本号、[CHANGELOG.md](CHANGELOG.md) 和是否发版由维护者决定。发布只通过推送 `vX.Y.Z` 形式的版本标签触发 [Release 工作流](.github/workflows/release.yml)，不要在本地执行 `npm publish`。日常提交和 pull request 由 [CI 工作流](.github/workflows/ci.yml) 使用 Node.js 24 执行 `npm ci`、类型检查、测试和构建。Release 工作流的第一个作业先校验标签指向的提交是否在 `main` 的历史中；不在历史中的标签会在审批和发布之前直接失败。
 
 首次使用前需要维护者在仓库和 npm 完成两项配置：
 
@@ -73,17 +83,17 @@ DSH_HOME="$TMP/home" dsh --profile smoke --dump-config
    ```
 
    校验会核对 `package.json` 的包名、版本、非 `private` 和 `repository.url`，`package-lock.json` 的顶层版本与根包版本，以及 CHANGELOG 中唯一且非空的对应段落。需要发布新版本时同时更新 `package.json` 和 `package-lock.json`，不要手改 lockfile。建议按上一节先在临时目录验证一次实际打包结果。
-2. 审阅并提交版本号和发布说明，推送到 `main`，确认 CI 通过。然后对确切的发布提交打带注释的标签并只推送这个标签：
+2. 通过一个聚焦的 pull request 审阅并提交版本号和发布说明，完成必需检查后合入 `main`，确认 `main` 上的 CI 通过。然后对确切的发布提交（该提交必须已在 `main` 的历史中）打带注释的标签并只推送这个标签：
 
    ```bash
    git tag -a v0.0.2 -m "SuperLemon v0.0.2"
    git push origin v0.0.2
    ```
 
-3. 在 GitHub Actions 打开 `Release` 运行，在 `release` 环境审批卡片中确认标签与提交后再批准。工作流会再次校验元数据，安装依赖、类型检查、运行测试和构建，然后用 npm `11.5.1`（满足 Trusted Publishing 的最低要求）执行 `npm publish --provenance --access public`。发布成功后，另一个仅有仓库内容写权限的作业会用 `CHANGELOG.md` 对应段落创建 GitHub Release。
+3. 在 GitHub Actions 打开 `Release` 运行，确认第一个作业 `Verify tag is on main` 通过：它会获取完整的 `main` 历史，并用 `git merge-base --is-ancestor` 核对标签指向的提交。随后在 `release` 环境审批卡片中确认标签与提交后再批准。发布作业会再次校验元数据，安装依赖、类型检查、运行测试和构建，然后用 npm `11.5.1`（满足 Trusted Publishing 的最低要求）执行 `npm publish --provenance --access public`。发布成功后，另一个仅有仓库内容写权限的作业会用 `CHANGELOG.md` 对应段落创建 GitHub Release。
 4. 核对 npm 包页面的版本、provenance 证明和 GitHub Releases 页面。也可用 `npm view dsh-superlemon@0.0.2 version gitHead dist.tarball` 核对版本、来源提交和压缩包地址。
 
-工作流可以安全重跑：若 npm 上的同一版本已由当前提交发布，会跳过重复发布；若该版本由其它提交发布则直接失败，不会覆盖，此时应提升版本号重新发布。GitHub Release 已存在时保留原内容。若发布在 npm 成功后、创建 Release 前中断，重新运行同一标签的流程即可补齐。缺少审批配置、Trusted Publisher 字段不一致或 npm 权限不足时，工作流会在发布步骤失败，不会改用长期 token 兜底。
+工作流可以安全重跑：`main` 历史校验每次都会重新执行；若 npm 上的同一版本已由当前提交发布，会跳过重复发布；若该版本由其它提交发布则直接失败，不会覆盖，此时应提升版本号重新发布。GitHub Release 已存在时保留原内容。若发布在 npm 成功后、创建 Release 前中断，重新运行同一标签的流程即可补齐。缺少审批配置、Trusted Publisher 字段不一致或 npm 权限不足时，工作流会在发布步骤失败，不会改用长期 token 兜底。
 
 ### 在运行中的 DSH 里调试
 

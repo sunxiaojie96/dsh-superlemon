@@ -13,8 +13,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify tag is on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag commit is in main history
+        shell: bash
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::发布标签 ${GITHUB_REF_NAME} 指向的提交 ${GITHUB_SHA} 不在 main 的历史中，拒绝发布。"
+            exit 1
+          fi
+          echo "发布标签 ${GITHUB_REF_NAME} 指向的提交 ${GITHUB_SHA} 已在 main 的历史中。"
+
   publish:
     name: Publish to npm
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release

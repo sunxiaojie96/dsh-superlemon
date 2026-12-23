@@ -203,8 +203,23 @@ test('Release workflow：凭 OIDC 可信发布并只给发布作业短期身份�
   assert.deepEqual(workflow.on?.push, { tags: ['v*.*.*'] })
   assert.equal(workflow.permissions?.contents, 'read')
 
+  const verify = workflow.jobs?.verify
+  assert.ok(verify?.steps !== undefined)
+  assert.equal(verify.environment, undefined)
+  assert.deepEqual(verify.permissions, { contents: 'read' })
+  const verifyCheckout = verify.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
+  assert.ok(verifyCheckout !== undefined)
+  assert.equal(verifyCheckout.with?.['fetch-depth'], 0)
+  assert.equal(verifyCheckout.with?.['persist-credentials'], false)
+  const verifyText = JSON.stringify(verify)
+  assert.match(verifyText, /actions\/checkout@[0-9a-f]{40}/)
+  assert.match(verifyText, /git fetch --no-tags origin main/)
+  assert.match(verifyText, /git merge-base --is-ancestor/)
+  assert.doesNotMatch(verifyText, /id-token|secrets\.|NPM_TOKEN/)
+
   const publish = workflow.jobs?.publish
   assert.ok(publish?.steps !== undefined)
+  assert.equal(publish.needs, 'verify')
   assert.equal(publish.environment, 'release')
   assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' })
   const publishRuns = publish.steps.map((step) => step.run ?? '')
@@ -236,4 +251,56 @@ test('Release workflow：凭 OIDC 可信发布并只给发布作业短期身份�
   assert.ok(releaseText.includes('GH_TOKEN'))
   assert.doesNotMatch(releaseText, /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN|id-token/)
   assert.doesNotMatch(JSON.stringify(workflow), /secrets\.|NPM_TOKEN|NODE_AUTH_TOKEN/)
+})
+
+test('Release tag ancestry：只有 main 历史中的提交能通过 verify 脚本', (t) => {
+  const workflow = readWorkflow('release.yml')
+  const verify = workflow.jobs?.verify?.steps?.find((step) => step.run?.includes('git merge-base --is-ancestor'))
+  assert.ok(verify?.run !== undefined)
+
+  const root = mkdtempSync(join(tmpdir(), 'superlemon-release-git-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const origin = join(root, 'origin.git')
+  const work = join(root, 'work')
+  const git = (args: string[]) => {
+    const result = spawnSync('git', args, { cwd: work, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  const runGit = (args: string[], cwd: string) => {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const verifyCommit = (sha: string) => spawnSync('bash', ['-eo', 'pipefail', '-c', verify.run!], {
+    cwd: work,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF_NAME: 'v9.9.9' },
+  })
+
+  runGit(['init', '--bare', origin], root)
+  runGit(['init', '-b', 'main', work], root)
+  runGit(['config', 'user.name', 'Release Test'], work)
+  runGit(['config', 'user.email', 'release-test@example.invalid'], work)
+  writeFileSync(join(work, 'base.txt'), 'base\n')
+  runGit(['add', 'base.txt'], work)
+  runGit(['commit', '-m', 'base'], work)
+  runGit(['remote', 'add', 'origin', origin], work)
+  runGit(['push', 'origin', 'main:refs/heads/main'], work)
+
+  runGit(['switch', '-c', 'feature'], work)
+  writeFileSync(join(work, 'feature.txt'), 'feature\n')
+  runGit(['add', 'feature.txt'], work)
+  runGit(['commit', '-m', 'feature'], work)
+  const featureSha = git(['rev-parse', 'HEAD'])
+
+  const rejected = verifyCommit(featureSha)
+  assert.equal(rejected.status, 1)
+  assert.match(`${rejected.stdout}${rejected.stderr}`, /不在 main 的历史中/)
+
+  runGit(['switch', 'main'], work)
+  runGit(['merge', '--no-ff', 'feature', '-m', 'merge feature'], work)
+  runGit(['push', 'origin', 'main:refs/heads/main'], work)
+  const accepted = verifyCommit(featureSha)
+  assert.equal(accepted.status, 0, accepted.stderr)
+  assert.match(accepted.stdout, /已在 main 的历史中/)
 })
