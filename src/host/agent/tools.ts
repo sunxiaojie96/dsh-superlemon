@@ -120,8 +120,9 @@ function listModuleArg(args: Record<string, unknown>): ListModule {
 
 function listStatusArg(module: ListModule, value: string | undefined): string | undefined {
   if (module === 'records') {
-    if (value !== undefined) throw new Error('INVALID_ARGUMENT: records 不支持 status')
-    return undefined
+    // 模型常把其它模块的 all 顺手带给日记录；它没有状态维度，忽略即可。
+    if (value === undefined || value === 'all') return undefined
+    throw new Error('INVALID_ARGUMENT: records 不支持 status（仅兼容 all，等同不传）')
   }
   if (value === undefined) return undefined
   const allowed = LIST_STATUSES[module]
@@ -651,7 +652,7 @@ const listParameters = {
     },
     status: {
       type: 'string',
-      description: '按条目状态筛选。不传时只列未过期条目；knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不支持。',
+      description: '按条目状态筛选。不传时只列未过期条目；knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，传 all 会被忽略（等同不传），其他值报错。',
     },
     offset: {
       type: 'integer',

@@ -457,6 +457,11 @@ test('agent 工具能列出各模块全部摘要并分页', async () => {
     assert.ok(records.indexOf('[2026-01-03]') < records.indexOf('[2026-01-02]'))
     assert.match(records, /entryCount: 2/)
 
+    const recordsWithAllStatus = String(
+      await tool('lemon_memory_list').execute({ module: 'records', status: 'all', limit: 30 }, exec),
+    )
+    assert.equal(recordsWithAllStatus, records)
+
     const januaryThird = String(
       await tool('lemon_memory_list').execute(
         { module: 'records', from: '2026-01-03', to: '2026-01-03' },
@@ -476,7 +481,7 @@ test('agent 工具能列出各模块全部摘要并分页', async () => {
       /module 只能是 knowledge\/experience\/user\/records/,
     )
     await assert.rejects(
-      tool('lemon_memory_list').execute({ module: 'records', status: 'all' }, exec),
+      tool('lemon_memory_list').execute({ module: 'records', status: 'expired' }, exec),
       /records 不支持 status/,
     )
     await assert.rejects(

@@ -29,7 +29,7 @@ export const TOOL_PROMPTS = {
   lemon_memory_get:
     '按 id 读取一条记忆条目的完整正文、来源和当前 version。',
   lemon_memory_list:
-    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。按编号升序（日记录按日期倒序）。不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不支持 status，可按 from/to 日期筛选。读取失败会单独告警，不会当作完整覆盖。',
+    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。按编号升序（日记录按日期倒序）。不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，可按 from/to 日期筛选，传 status=all 会被忽略（等同不传），其他 status 值会报错。读取失败会单独告警，不会当作完整覆盖。',
   lemon_memory_record:
     `把刚发生的决定、证据、承诺、更正或新事实追加到当天日记录，作为后续回顾和沉淀的原始记录。
 
