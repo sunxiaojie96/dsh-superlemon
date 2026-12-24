@@ -27,9 +27,9 @@ export const TOOL_PROMPTS = {
     '检索记忆库，返回匹配条目的摘要、id 和当前 version。\n' +
     '搜索机制为 OR：命中任一分词即可返回，命中多个词的结果通常更靠前。关键词用空格或逗号分隔；建议用具体的关键词，可同时带上同义说法或相关线索。',
   lemon_memory_get:
-    '按 id 读取一条记忆条目的完整正文、来源和当前 version。',
+    '按 id 读取一条记忆条目的完整正文、来源和当前 version。知识或经验详情含被智能体读取的阅读数 views；调用本工具读取这类详情会增加一次阅读数，返回的 views 已计入本次读取；列表、搜索和用户在面板中查看不增加。',
   lemon_memory_list:
-    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。按编号升序（日记录按日期倒序）。不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，可按 from/to 日期筛选，传 status=all 会被忽略（等同不传），其他 status 值会报错。读取失败会单独告警，不会当作完整覆盖。',
+    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。按编号升序（日记录按日期倒序）。知识和经验的摘要含阅读数 views，列表读取不增加阅读数。不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，可按 from/to 日期筛选，传 status=all 会被忽略（等同不传），其他 status 值会报错。读取失败会单独告警，不会当作完整覆盖。',
   lemon_memory_record:
     `把刚发生的决定、证据、承诺、更正或新事实追加到当天日记录，作为后续回顾和沉淀的原始记录。
 

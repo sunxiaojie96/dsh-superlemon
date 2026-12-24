@@ -95,7 +95,7 @@ export interface LemonMemoryEntrySummary {
   updateTime: string
   pinned: boolean
   pinnedReason?: string
-  /** 被打开次数；知识和经验都可能为 0。 */
+  /** 智能体读取详情的次数；知识和经验都可能为 0，面板查看不会增加。 */
   views?: number
   /** 经验最后一次核对日期。 */
   lastVerified?: string
@@ -122,12 +122,9 @@ export interface LemonMemoryEntrySummary {
   kind?: UserKind
   dimension?: UserDimension
   sourceDays?: number
+  /** 用户认知汇总的来源数。 */
+  sourceCount?: number
   confirmedAt?: string
-  counts: {
-    positive: number
-    negative: number
-    uses?: number
-  }
 }
 
 export interface LemonMemoryRecordEntry {

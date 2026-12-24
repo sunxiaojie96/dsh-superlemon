@@ -1,9 +1,9 @@
 /**
- * 经验：只有 Active / Expired 两个状态，没有计数和升格进度。
+ * 经验：只有 Active / Expired 两个状态；面板展示阅读数与更新时间。
  * 正文按 rules/experience/02-文件格式.md：概览 / 经验 / 适用范围 / 限制 / 变更记录。
  */
 
-import { Archive, LayoutList, ListChecks, Pin } from 'lucide-react'
+import { Archive, Eye, LayoutList, ListChecks, Pin } from 'lucide-react'
 import type { ModuleConfig, ModuleItem } from '../model/types.ts'
 import { hasFlag } from '../model/types.ts'
 
@@ -17,8 +17,9 @@ const items: readonly ModuleItem[] = [
     filter: 'active',
     flags: ['pinned'],
     tags: ['编码/API请求', '采集任务', '并发', '退避'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '12-01' }],
+    rowMeta: ['阅读 82'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '82', tone: 'info' }],
+    views: 82,
     sections: [
       {
         name: '经验',
@@ -53,8 +54,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'active',
     tags: ['编码/调试', '日期', '时区'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '12-03' }],
+    rowMeta: ['阅读 54'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '54', tone: 'info' }],
+    views: 54,
     sections: [
       {
         name: '经验',
@@ -89,8 +91,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'active',
     tags: ['工作区/记忆系统', 'records', '写入'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '12-01' }],
+    rowMeta: ['阅读 96'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '96', tone: 'info' }],
+    views: 96,
     sections: [
       {
         name: '经验',
@@ -122,8 +125,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'active',
     tags: ['编码/API请求', '抓取', '403'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '12-03' }],
+    rowMeta: ['阅读 41'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '41', tone: 'info' }],
+    views: 41,
     sections: [
       {
         name: '经验',
@@ -158,8 +162,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'active',
     tags: ['编码/调试', '采集', '验证'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '11-30' }],
+    rowMeta: ['阅读 63'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '63', tone: 'info' }],
+    views: 63,
     sections: [
       {
         name: '经验',
@@ -194,8 +199,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'muted',
     filter: 'expired',
     tags: ['运维/调度', 'brief', 'cron'],
-    rowMeta: [],
-    metrics: [{ labelKey: 'modules.metric.updated', value: '11-30' }],
+    rowMeta: ['阅读 18'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '18', tone: 'info' }],
+    views: 18,
     banner: {
       tone: 'muted',
       titleKey: 'experience.banner.expired',
@@ -241,6 +247,7 @@ export const experienceConfig: ModuleConfig = {
   editor: 'experience',
   stats: (items) => [
     { labelKey: 'experience.stats.active', hintKey: 'experience.stats.active.hint', value: String(items.filter((item) => item.filter === 'active').length), icon: ListChecks },
+    { labelKey: 'experience.stats.views', hintKey: 'experience.stats.views.hint', value: String(items.reduce((sum, item) => sum + (item.views ?? 0), 0)), icon: Eye },
     { labelKey: 'experience.stats.expired', hintKey: 'experience.stats.expired.hint', value: String(items.filter((item) => item.filter === 'expired').length), icon: Archive },
   ],
   filterGroups: [

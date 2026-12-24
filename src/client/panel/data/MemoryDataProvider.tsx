@@ -73,6 +73,8 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
 
   const detailCache = useRef(new Map<string, LemonMemoryEntryDetail>())
   const detailInflight = useRef(new Map<string, Promise<LemonMemoryEntryDetail>>())
+  const detailSequence = useRef(0)
+  const latestRequest = useRef(new Map<string, number>())
 
   useEffect(() => {
     let alive = true
@@ -81,6 +83,7 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
     setError(null)
     detailCache.current.clear()
     detailInflight.current.clear()
+    latestRequest.current.clear()
 
     // Remote 的 $mount 是异步的；面板在挂载完成前打开时，等一下再重试。
     const load = async (): Promise<void> => {
@@ -123,21 +126,31 @@ export function MemoryDataProvider({ client, children }: { client: LemonMemoryCl
   }, [client, reloadToken])
 
   const readDetail = useCallback(
-    (path: string): Promise<LemonMemoryEntryDetail> => {
+    async (path: string): Promise<LemonMemoryEntryDetail> => {
+      const store = (detail: LemonMemoryEntryDetail): LemonMemoryEntryDetail => {
+        const cached = detailCache.current.get(path)
+        if (cached && cached.module === detail.module && (cached.views ?? 0) > (detail.views ?? 0)) {
+          return cached
+        }
+        detailCache.current.set(path, detail)
+        return detail
+      }
+
       const cached = detailCache.current.get(path)
       if (cached) return Promise.resolve(cached)
 
       const pending = detailInflight.current.get(path)
       if (pending) return pending
 
-      const request = client
-        .read(path)
-        .then((detail) => {
-          detailCache.current.set(path, detail)
-          return detail
-        })
+      const sequence = ++detailSequence.current
+      latestRequest.current.set(path, sequence)
+      const request = client.read(path).then((detail) => {
+        return latestRequest.current.get(path) === sequence ? store(detail) : detail
+      })
         .finally(() => {
-          detailInflight.current.delete(path)
+          if (detailInflight.current.get(path) === request) {
+            detailInflight.current.delete(path)
+          }
         })
 
       detailInflight.current.set(path, request)

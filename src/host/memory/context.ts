@@ -176,10 +176,8 @@ export async function buildMemoryContext(
         right.updateTime.localeCompare(left.updateTime) ||
         left.id.localeCompare(right.id),
     )
-  const knowledgeLine = (item: KnowledgeSummary): string => {
-    const attention = item.negativeUses >= 3 ? '；待处理（负向≥3）' : ''
-    return `- [${item.id}] ${oneLine(item.title)} — ${oneLine(item.preview)}${attention}`
-  }
+  const knowledgeLine = (item: KnowledgeSummary): string =>
+    `- [${item.id}] ${oneLine(item.title)} — ${oneLine(item.preview)}`
 
   const experience = await new ExperienceStore(options.root).list({
     status: 'active',
@@ -317,4 +315,3 @@ export async function buildMemoryContext(
     text: `${HEADER}\n\n${sections.map((item) => item.text).join('\n\n')}`,
   }
 }
-

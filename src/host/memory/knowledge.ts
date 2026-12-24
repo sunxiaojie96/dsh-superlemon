@@ -1,8 +1,8 @@
 /**
  * 知识只读接口（从 runtime/memory/knowledge/core.py 移植）。
  *
- * 本阶段只提供 list / get / search，不写文件、不增加 views；
- * 因此不依赖 state.json，读取不会产生任何副作用。
+ * 列表、详情和搜索只读取 Markdown 与根目录 status/ 账本；阅读计数只由智能体的
+ * 详情读取工具增加，服务层、面板和存储层读取本身不会写入。
  */
 
 import { readdir } from 'node:fs/promises'
@@ -13,6 +13,7 @@ import { AmbiguousError, ConflictError, InvalidDocumentError, NotFoundError } fr
 import { FieldError, ValidationError } from './errors.ts'
 import { resolvePin } from './pin.ts'
 import { withLock } from './lock.ts'
+import { clearViewBestEffort, readViews } from './status.ts'
 import {
   charLength,
   firstLine,
@@ -32,7 +33,7 @@ import type { EntrySummaryBase, EntryViewBase } from './types.ts'
 
 export const KNOWLEDGE_STATUSES = ['items', 'expired'] as const
 export type KnowledgeStatus = (typeof KNOWLEDGE_STATUSES)[number]
-export const KNOWLEDGE_SORTS = ['id', 'update_time', 'views', 'positive_uses', 'negative_uses'] as const
+export const KNOWLEDGE_SORTS = ['id', 'update_time', 'views'] as const
 export type KnowledgeSort = (typeof KNOWLEDGE_SORTS)[number]
 
 const PATH_RE = /^K(\d+)-(.+)\.md$/
@@ -72,6 +73,7 @@ const ALLOWED_META = new Set([
   'title',
   'tags',
   'sources',
+  // 旧文件可能仍带这两个字段；读取时容忍，之后写回时移除。
   'positive_uses',
   'negative_uses',
   'create_time',
@@ -98,8 +100,6 @@ function sameSections(left: Record<string, string>, right: Record<string, string
 export interface KnowledgeSummary extends EntrySummaryBase {
   status: KnowledgeStatus
   views: number
-  positiveUses: number
-  negativeUses: number
   expiredAt?: string
 }
 
@@ -142,9 +142,6 @@ export interface KnowledgeListOptions {
   updatedFrom?: string
   updatedTo?: string
   minViews?: number
-  minPositive?: number
-  minNegative?: number
-  neverUsed?: boolean
   sort?: KnowledgeSort
   reverse?: boolean
   limit?: number
@@ -235,7 +232,7 @@ export class KnowledgeStore {
     for (const [name, text] of Object.entries(value)) {
       if (!CONTENT_SECTIONS.has(name)) {
         throw new ValidationError([
-          new FieldError('sections', `不能写这些节：${name}；使用记录/修改记录由程序维护`),
+          new FieldError('sections', `不能写这些节：${name}；只能修改知识内容小节，修改记录由宿主追加`),
         ])
       }
       // 选填节传空字符串表示删除这一节；必填节仍然不能为空。
@@ -278,8 +275,8 @@ export class KnowledgeStore {
     try {
       meta.tags = normalizeTags(meta.tags, TAGS_MIN, TAGS_MAX)
       meta.sources = requireSources(meta.sources)
-      meta.positive_uses = requireInt(meta.positive_uses, 'positive_uses')
-      meta.negative_uses = requireInt(meta.negative_uses, 'negative_uses')
+      if (meta.positive_uses !== undefined) requireInt(meta.positive_uses, 'positive_uses')
+      if (meta.negative_uses !== undefined) requireInt(meta.negative_uses, 'negative_uses')
       const createTime = readDate(meta.create_time, 'create_time', true)
       const updateTime = readDate(meta.update_time, 'update_time', true)
       if (createTime && updateTime && updateTime < createTime) {
@@ -291,6 +288,9 @@ export class KnowledgeStore {
       if (error instanceof InvalidDocumentError) throw error
       throw new InvalidDocumentError(`${path}: ${String(error)}`)
     }
+    // 旧元数据仅用于读取兼容，不把已经废弃的引用计数继续写进 Markdown。
+    delete meta.positive_uses
+    delete meta.negative_uses
 
     const status = this.statusOf(path)
     const expiredAt = readDate(meta.expired_at, 'expired_at')
@@ -345,7 +345,7 @@ export class KnowledgeStore {
     return { status, path, meta, body, version, sections }
   }
 
-  private summary(entry: LoadedEntry): KnowledgeSummary {
+  private summary(entry: LoadedEntry, views = 0): KnowledgeSummary {
     const meta = entry.meta
     return {
       id: this.idFromPath(entry.path),
@@ -360,19 +360,30 @@ export class KnowledgeStore {
       pinned: meta.pinned === true,
       ...(meta.pinned_reason === undefined ? {} : { pinnedReason: String(meta.pinned_reason) }),
       preview: firstLine(entry.sections['概览']),
-      views: 0,
-      positiveUses: Number(meta.positive_uses),
-      negativeUses: Number(meta.negative_uses),
+      views,
       ...(meta.expired_at === null || meta.expired_at === undefined ? {} : { expiredAt: String(meta.expired_at) }),
     }
   }
 
-  private view(entry: LoadedEntry): KnowledgeView {
+  /** 历史「使用记录」只为写回时保留原文；所有对外读取都不再暴露正负向日志。 */
+  private visibleSections(entry: LoadedEntry): Record<string, string> {
+    const sections = { ...entry.sections }
+    delete sections[USAGE_SECTION]
+    return sections
+  }
+
+  private visibleBody(entry: LoadedEntry): string {
+    return USAGE_SECTION in entry.sections
+      ? renderH2Sections(SECTION_ORDER, this.visibleSections(entry))
+      : entry.body
+  }
+
+  private view(entry: LoadedEntry, views = 0): KnowledgeView {
     return {
-      ...this.summary(entry),
+      ...this.summary(entry, views),
       meta: { ...entry.meta },
-      sections: { ...entry.sections },
-      body: entry.body,
+      sections: this.visibleSections(entry),
+      body: this.visibleBody(entry),
     }
   }
 
@@ -387,6 +398,9 @@ export class KnowledgeStore {
     }
     if (options.limit !== undefined && (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 500)) {
       throw new ValidationError([new FieldError('limit', '必须是 1-500 的整数')])
+    }
+    if (options.minViews !== undefined && (!Number.isInteger(options.minViews) || options.minViews < 0)) {
+      throw new ValidationError([new FieldError('minViews', '必须是非负整数')])
     }
     if (options.tag !== undefined) requireText(options.tag, 'tag')
     if (options.query !== undefined) requireText(options.query, 'query')
@@ -403,6 +417,7 @@ export class KnowledgeStore {
     const needle = opts.query?.toLowerCase()
     const items: KnowledgeListItem[] = []
     const diagnostics: KnowledgeListResult['diagnostics'] = []
+    const views = await readViews(this.root)
 
     for (const file of await this.files(statuses)) {
       let entry: LoadedEntry
@@ -412,7 +427,8 @@ export class KnowledgeStore {
         diagnostics.push({ path: file.path, message: String(error) })
         continue
       }
-      const summary = this.summary(entry)
+      const id = this.idFromPath(entry.path)
+      const summary = this.summary(entry, views[`knowledge:${id}`] ?? 0)
       if (opts.tag !== undefined && !summary.tags.includes(opts.tag)) continue
       if (needle !== undefined) {
         const text = [summary.title, basename(file.path, '.md'), summary.tags.join(' '), entry.body]
@@ -425,10 +441,7 @@ export class KnowledgeStore {
       if (opts.updatedFrom !== undefined && summary.updateTime < opts.updatedFrom) continue
       if (opts.updatedTo !== undefined && summary.updateTime > opts.updatedTo) continue
       if (opts.minViews !== undefined && summary.views < opts.minViews) continue
-      if (opts.minPositive !== undefined && summary.positiveUses < opts.minPositive) continue
-      if (opts.minNegative !== undefined && summary.negativeUses < opts.minNegative) continue
-      if (opts.neverUsed && summary.positiveUses + summary.negativeUses !== 0) continue
-      items.push(opts.includeBody === true ? { ...summary, body: entry.body } : summary)
+      items.push(opts.includeBody === true ? { ...summary, body: this.visibleBody(entry) } : summary)
     }
 
     const direction = opts.reverse ? -1 : 1
@@ -439,10 +452,7 @@ export class KnowledgeStore {
       if (opts.sort === 'update_time') {
         return left.updateTime.localeCompare(right.updateTime) * direction
       }
-      const key = opts.sort === 'positive_uses' ? 'positiveUses'
-        : opts.sort === 'negative_uses' ? 'negativeUses'
-          : 'views'
-      return (Number(left[key]) - Number(right[key])) * direction
+      return (left.views - right.views) * direction
     })
     return {
       items: opts.limit === undefined ? items : items.slice(0, opts.limit),
@@ -470,7 +480,8 @@ export class KnowledgeStore {
   }
 
   async get(id: string): Promise<KnowledgeView> {
-    return this.view(await this.find(id))
+    const entry = await this.find(id)
+    return this.view(entry, (await readViews(this.root))[`knowledge:${id}`] ?? 0)
   }
 
   private async nextId(): Promise<string> {
@@ -516,14 +527,15 @@ export class KnowledgeStore {
           title,
           tags,
           sources,
-          positive_uses: 0,
-          negative_uses: 0,
           create_time: today,
           update_time: today,
         }
         const body = renderH2Sections(SECTION_ORDER, bodySections)
         try {
           const version = await createDocument(path, meta, body)
+          // 编号可能复用刚删除的最高号；清掉那次清理失败遗留的旧计数。
+          await clearViewBestEffort(this.root, 'knowledge', id)
+          const views = (await readViews(this.root))[`knowledge:${id}`] ?? 0
           return this.view({
             status: 'items',
             path,
@@ -531,7 +543,7 @@ export class KnowledgeStore {
             body,
             version,
             sections: bodySections,
-          })
+          }, views)
         } catch (error) {
           if (error instanceof ConflictError) {
             last = error
@@ -555,6 +567,7 @@ export class KnowledgeStore {
     }
 
     const entry = await this.find(id)
+    const views = (await readViews(this.root))[`knowledge:${id}`] ?? 0
     if (entry.status === 'expired') {
       throw new ValidationError([new FieldError('id', '已废弃，不能改；重新可用请新建 K 号')])
     }
@@ -592,7 +605,7 @@ export class KnowledgeStore {
       !sameStrings(tags, entry.meta.tags as string[]) ||
       !sameStrings(sources, entry.meta.sources as string[]) ||
       !sameSections(sections, entry.sections)
-    if (!contentChanged && !pinChanged) return this.view(entry)
+    if (!contentChanged && !pinChanged) return this.view(entry, views)
 
     let today = ''
     if (contentChanged) {
@@ -640,12 +653,13 @@ export class KnowledgeStore {
       body: newBody,
       version: newVersion,
       sections,
-    })
+    }, views)
   }
 
   /** 把一条知识移入 Expired，保留正文和历史。 */
   async expire(id: string, expectedVersion: string, reason: string): Promise<KnowledgeView> {
     const entry = await this.find(id)
+    const views = (await readViews(this.root))[`knowledge:${id}`] ?? 0
     if (entry.status === 'expired') {
       throw new ValidationError([new FieldError('id', '已废弃，不能重复废弃')])
     }
@@ -678,7 +692,7 @@ export class KnowledgeStore {
       body: newBody,
       version: newVersion,
       sections,
-    })
+    }, views)
   }
 
   /** 删除一条知识；版本不一致时拒绝。 */
@@ -686,6 +700,7 @@ export class KnowledgeStore {
     const entry = await this.find(id)
     checkVersion(entry.path, expectedVersion, entry.version)
     await removeFile(entry.path, expectedVersion)
+    await clearViewBestEffort(this.root, 'knowledge', id)
     return { id, path: entry.path, version: entry.version, deleted: true }
   }
 
@@ -697,6 +712,7 @@ export class KnowledgeStore {
     }
     const statuses: KnowledgeStatus[] = options.includeExpired ? [...KNOWLEDGE_STATUSES] : ['items']
     const hits: KnowledgeSummary[] = []
+    const views = await readViews(this.root)
     for (const file of await this.files(statuses)) {
       let entry: LoadedEntry
       try {
@@ -704,14 +720,15 @@ export class KnowledgeStore {
       } catch {
         continue
       }
-      const summary = this.summary(entry)
+      const id = this.idFromPath(entry.path)
+      const summary = this.summary(entry, views[`knowledge:${id}`] ?? 0)
       if (options.tag !== undefined && !summary.tags.includes(options.tag)) continue
       const text = [
         summary.title,
         basename(file.path, '.md'),
         summary.tags.join(' '),
         summary.sources.join(' '),
-        entry.body,
+        this.visibleBody(entry),
       ].join('\n').toLowerCase()
       if (text.includes(needle)) hits.push(summary)
     }

@@ -17,7 +17,10 @@ import { PinAction } from './PinAction.tsx'
 import { Markdown, renderInline } from '../../components/Markdown.tsx'
 import { StatsPanel } from '../../components/StatsPanel.tsx'
 import type { SectionProps } from '../../types.ts'
-import type { LemonMemoryModule, LemonMemoryUpdatePatch } from '../../../../shared/memory.ts'
+import type {
+  LemonMemoryModule,
+  LemonMemoryUpdatePatch,
+} from '../../../../shared/memory.ts'
 import type { PanelSearchFn } from '../../data/panel-search.ts'
 import { selectRankedItems } from '../../data/panel-search.ts'
 import { usePanelSearch } from '../../data/usePanelSearch.ts'
@@ -52,11 +55,9 @@ function LogLines({ text }: { text: string }) {
     <ul className="dmp-mem-lines">
       {lines.map((line, index) => {
         const body = line.replace(/^[-*]\s+/, '')
-        // 只认「−1（来源…）」这种标记；日期里的 -1 不能误判。
-        const negative = /[−-]1[（(]/.test(body)
         return (
           <li key={`line-${index}`}>
-            <span className={negative ? 'dmp-mem-line-dot is-danger' : 'dmp-mem-line-dot'} aria-hidden="true" />
+            <span className="dmp-mem-line-dot" aria-hidden="true" />
             <span>{renderInline(body)}</span>
           </li>
         )
@@ -66,7 +67,7 @@ function LogLines({ text }: { text: string }) {
 }
 
 function SectionBody({ section, t }: { section: ModuleSection; t: (key: string) => string }) {
-  if (section.name === '使用记录' || section.name === '验证记录') {
+  if (section.name === '验证记录') {
     return <LogLines text={section.text} />
   }
   if (section.collapsed) {
@@ -272,9 +273,10 @@ export function MemoryModuleView({
   const [detailLoadingFor, setDetailLoadingFor] = useState<string | null>(null)
   const [detailError, setDetailError] = useState<{ id: string; message: string } | null>(null)
   const [detailAttempt, setDetailAttempt] = useState(0)
-  const detailLoadingRef = useRef(new Set<string>())
   const loadDetailRef = useRef(loadDetail)
   const detailsRef = useRef(details)
+  const detailTokensRef = useRef(new Map<string, number>())
+  const detailSequenceRef = useRef(0)
 
   // 远端模式直接用 props（快照更新即时生效）；mock 模式用本地副本支持编辑/删除。
   const items = sourceItems ?? localItems
@@ -293,7 +295,8 @@ export function MemoryModuleView({
     setDetails(new Map())
     setDetailError(null)
     setDetailLoadingFor(null)
-    detailLoadingRef.current.clear()
+    detailSequenceRef.current += 1
+    detailTokensRef.current.clear()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceSignature])
 
@@ -376,38 +379,40 @@ export function MemoryModuleView({
     loadDetailRef.current = loadDetail
   }, [loadDetail])
 
-  // 选中后按需读详情；依赖只看 id 和重试计数，避免对象身份变化打断请求。
-  useEffect(() => {
+  const requestDetail = (item: ModuleItem): void => {
     const loader = loadDetailRef.current
-    if (!loader || !selected) return
-    if (selected.sections.length > 0 || detailsRef.current.has(selected.id)) return
-    if (detailLoadingRef.current.has(selected.id)) return
-
-    const id = selected.id
-    detailLoadingRef.current.add(id)
+    if (!loader) return
+    const id = item.id
+    const token = ++detailSequenceRef.current
+    detailTokensRef.current.set(id, token)
     setDetailLoadingFor(id)
     setDetailError(null)
-    let alive = true
 
-    void loader(selected)
+    void loader(item)
       .then((next) => {
-        if (!alive) return
+        if (detailTokensRef.current.get(id) !== token) return
         const merged = new Map(detailsRef.current).set(id, next)
         detailsRef.current = merged
         setDetails(merged)
       })
       .catch((cause: unknown) => {
-        if (!alive) return
-        setDetailError({ id, message: cause instanceof Error ? cause.message : String(cause) })
+        if (detailTokensRef.current.get(id) !== token) return
+        setDetailError({ id, message: messageOf(cause) })
       })
       .finally(() => {
-        detailLoadingRef.current.delete(id)
-        if (alive) setDetailLoadingFor((current) => (current === id ? null : current))
+        if (detailTokensRef.current.get(id) !== token) return
+        detailTokensRef.current.delete(id)
+        setDetailLoadingFor((current) => (current === id ? null : current))
       })
+  }
 
-    return () => {
-      alive = false
-    }
+  // 选中后按需读详情；依赖只看 id 和重试计数，避免对象身份变化打断请求。
+  useEffect(() => {
+    const loader = loadDetailRef.current
+    if (!loader || !selected) return
+    if (selected.sections.length > 0 || detailsRef.current.has(selected.id)) return
+    if (detailTokensRef.current.has(selected.id)) return
+    requestDetail(selected)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailAttempt, selected?.id, sourceSignature])
 
@@ -568,7 +573,12 @@ export function MemoryModuleView({
                       aria-selected={isActive}
                       className={`dmp-mem-row${isActive ? ' is-active' : ''}${flashId === item.id ? ' is-flash' : ''}`}
                       data-flash-id={item.id}
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => {
+                        setSelectedId(item.id)
+                        if (module === 'knowledge' || module === 'experience') {
+                          requestDetail(item)
+                        }
+                      }}
                     >
                       <span className="dmp-mem-row-top">
                         <span className="dmp-mem-badge">{item.id}</span>

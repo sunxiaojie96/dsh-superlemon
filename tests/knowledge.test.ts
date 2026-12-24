@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -82,8 +82,7 @@ test('knowledge list 默认只看 Items，并支持状态/标签/查询/排序',
   assert.deepEqual((await s.list({ tag: '编码/API请求' })).map((item) => item.id), ['K1', 'K2'])
   assert.deepEqual((await s.list({ tag: '编码/API请求', status: 'all' })).map((item) => item.id), ['K1', 'K2', 'K3'])
   assert.deepEqual((await s.list({ query: '限流' })).map((item) => item.id), ['K2'])
-  assert.deepEqual((await s.list({ minPositive: 2 })).map((item) => item.id), ['K1'])
-  assert.deepEqual((await s.list({ status: 'all', minNegative: 1 })).map((item) => item.id), ['K3'])
+  assert.deepEqual((await s.list({ status: 'all', minViews: 1 })).map((item) => item.id), [])
   assert.deepEqual((await s.list({ sort: 'update_time', reverse: true })).map((item) => item.id), ['K2', 'K1'])
   assert.deepEqual((await s.list({ limit: 1 })).map((item) => item.id), ['K1'])
 })
@@ -94,6 +93,7 @@ test('knowledge list 参数校验', async () => {
   await assert.rejects(s.list({ sort: 'bad' as never }), ValidationError)
   await assert.rejects(s.list({ limit: 0 }), ValidationError)
   await assert.rejects(s.list({ limit: 501 }), ValidationError)
+  await assert.rejects(s.list({ minViews: -1 }), ValidationError)
 })
 
 test('knowledge get 返回详情，Expired 可读，缺失/非法 id 报错', async () => {
@@ -101,10 +101,14 @@ test('knowledge get 返回详情，Expired 可读，缺失/非法 id 报错', as
   const k1 = await s.get('K1')
   assert.equal(k1.title, '东财接口单次最多返回100条')
   assert.equal(k1.status, 'items')
-  assert.equal(k1.positiveUses, 2)
+  assert.equal(k1.views, 0)
+  assert.equal('positiveUses' in k1, false)
+  assert.equal('negativeUses' in k1, false)
+  assert.equal('使用记录' in k1.sections, false)
   assert.match(k1.sections['概览'] ?? '', /最多返回 100 条/)
   assert.match(k1.sections['机制和事实'] ?? '', /最多返回 100 条/)
-  assert.match(k1.body, /## 使用记录/)
+  assert.match(k1.body, /## 依据来源/)
+  assert.doesNotMatch(k1.body, /## 使用记录|\+1（来源/)
 
   const k3 = await s.get('K3')
   assert.equal(k3.status, 'expired')
@@ -122,6 +126,7 @@ test('knowledge search 默认不含 Expired，includeExpired 后包含', async (
     ['K1', 'K3'],
   )
   assert.deepEqual((await s.search('限流', { tag: '编码/API请求' })).map((item) => item.id), ['K2'])
+  assert.deepEqual(await s.search('跑通'), [])
   assert.deepEqual((await s.search('东财', { limit: 1 })).map((item) => item.id), ['K1'])
   await assert.rejects(s.search(''), ValidationError)
 })
@@ -152,6 +157,38 @@ test('knowledge update 修改正文、追加修改记录并按标题改名', asy
     assert.equal(reread.path, after.path)
     assert.equal(reread.sections['局限性'], '并发高时会 429。')
     assert.ok(reread.tags.includes('新词'))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('knowledge 对外隐藏历史使用记录，写回时保留原文并清除旧正负向字段', async () => {
+  const root = await tempRoot()
+  try {
+    const oldPath = join(root, 'knowledge', 'Items', 'K1-旧标题.md')
+    const legacyBody = VALID_SECTIONS.replace(
+      '## 修改记录',
+      '## 使用记录\n\n- 2026-11-01 按旧结论操作，跑通。+1（来源为 records/202611/2026-11-01.md）\n\n## 修改记录',
+    )
+    await writeFixture(oldPath, doc('旧标题', '[编码/API请求, 测试]', '', legacyBody))
+    const s = new KnowledgeStore(root, () => new Date(2026, 11, 3, 10, 0, 0))
+    const before = await s.get('K1')
+    assert.equal('使用记录' in before.sections, false)
+    assert.doesNotMatch(before.body, /使用记录|跑通|\+1/)
+    assert.deepEqual(await s.search('跑通'), [])
+
+    const after = await s.update('K1', before.version, {
+      sections: { 局限性: '新的限制。' },
+      changeNote: '收紧限制',
+    })
+    assert.equal('使用记录' in after.sections, false)
+    assert.doesNotMatch(after.body, /使用记录|跑通|\+1/)
+    assert.match(after.sections['修改记录'] ?? '', /收紧限制/)
+
+    const raw = await readFile(after.path, 'utf8')
+    assert.doesNotMatch(raw, /positive_uses|negative_uses/)
+    assert.match(raw, /## 使用记录[\s\S]*跑通。\+1/)
+    assert.equal((await s.get('K1')).sections['使用记录'], undefined)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

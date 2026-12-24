@@ -31,8 +31,7 @@ const knowledgeSummary: LemonMemoryEntrySummary = {
   updateTime: '2026-12-02',
   pinned: true,
   pinnedReason: '每次采集先看',
-  views: 0,
-  counts: { positive: 2, negative: 3 },
+  views: 3,
 }
 
 const knowledgeDetail: LemonMemoryEntryDetail = {
@@ -54,46 +53,57 @@ const knowledgeDetail: LemonMemoryEntryDetail = {
   body: '# ignored',
 }
 
-test('知识 summary 映射成列表项：状态、置顶、负向提醒和计数', () => {
+test('知识 summary 映射成列表项：状态、置顶和阅读数', () => {
   const item = knowledgeItem(knowledgeSummary, t)
 
   assert.equal(item.id, 'K1')
   assert.equal(item.filter, 'items')
   assert.equal(item.statusLabelKey, 'modules.status.active')
   assert.ok(item.flags?.includes('pinned'))
-  assert.ok(item.flags?.includes('attention'))
+  assert.equal(item.flags?.includes('attention'), false)
   assert.equal(item.pinnedReason, '每次采集先看')
   assert.equal(item.filePath, knowledgeSummary.path)
   assert.equal(item.editable, true)
   assert.equal(item.deletable, true)
-  assert.deepEqual(item.rowMeta, ['正向 2', '负向 3'])
-  assert.equal(item.metrics[2]?.value, '12-02')
+  assert.deepEqual(item.rowMeta, ['阅读 3'])
+  assert.equal(item.metrics[0]?.labelKey, 'modules.metric.views')
+  assert.equal(item.metrics[0]?.value, '3')
+  assert.equal(item.metrics[0]?.tone, 'info')
+  assert.equal(item.metrics[1]?.value, '12-02')
   assert.equal(item.sections.length, 0)
 })
 
-test('知识详情按规则顺序补小节，负向 3 次给出红色提示', () => {
+test('知识详情按规则顺序补小节，展示最新阅读数并隐藏旧使用记录', () => {
   const item = withKnowledgeDetail(knowledgeItem(knowledgeSummary, t), knowledgeDetail, t)
 
   assert.deepEqual(
     item.sections.map((section) => section.name),
-    ['概览', '机制和事实', '适用条件', '局限性', '依据来源', '使用记录', '修改记录'],
+    ['概览', '机制和事实', '适用条件', '局限性', '依据来源', '修改记录'],
   )
+  assert.equal(item.sections.some((section) => section.name === '使用记录'), false)
+  assert.equal(item.sections.some((section) => section.text.includes('+1')), false)
   assert.equal(item.sections[0]?.role, 'lead')
   assert.equal(item.sections.at(-1)?.collapsed, true)
-  assert.equal(item.banner?.tone, 'danger')
-  assert.match(item.banner?.text ?? '', /负向 3 次/)
+  assert.equal(item.banner, undefined)
+  assert.deepEqual(item.rowMeta, ['阅读 3'])
+  assert.equal(item.metrics[0]?.value, '3')
 })
 
 test('知识废弃后用 expired_at / reason 做灰色提示', () => {
   const expired: LemonMemoryEntrySummary = {
     ...knowledgeSummary,
     status: 'expired',
-    counts: { positive: 1, negative: 0 },
+    views: 7,
   }
-  const item = withKnowledgeDetail(knowledgeItem(expired, t), { ...knowledgeDetail, status: 'expired' }, t)
+  const item = withKnowledgeDetail(
+    knowledgeItem(expired, t),
+    { ...knowledgeDetail, status: 'expired', views: 7 },
+    t,
+  )
 
   assert.equal(item.statusLabelKey, 'modules.status.expired')
   assert.equal(item.filter, 'expired')
+  assert.deepEqual(item.rowMeta, ['阅读 7'])
   assert.equal(item.banner?.tone, 'muted')
   assert.match(item.banner?.text ?? '', /2026-12-20/)
 })
@@ -111,9 +121,8 @@ const experienceSummary: LemonMemoryEntrySummary = {
   createTime: '2026-12-02',
   updateTime: '2026-12-03',
   pinned: false,
-  views: 0,
+  views: 5,
   lastVerified: '2026-12-03',
-  counts: { positive: 0, negative: 0 },
 }
 
 const experienceDetail: LemonMemoryEntryDetail = {
@@ -129,16 +138,18 @@ const experienceDetail: LemonMemoryEntryDetail = {
   body: '# ignored',
 }
 
-test('经验 summary 映射成 Active，没有计数和进度', () => {
+test('经验 summary 映射成 Active，展示阅读数且没有进度', () => {
   const item = experienceItem(experienceSummary, t)
 
   assert.equal(item.filter, 'active')
   assert.equal(item.statusLabelKey, 'modules.status.active')
   assert.equal('progress' in item, false)
-  assert.deepEqual(item.rowMeta, [])
+  assert.deepEqual(item.rowMeta, ['阅读 5'])
   assert.equal(item.editable, true)
   assert.equal(item.deletable, true)
-  assert.equal(item.metrics[0]?.value, '12-03')
+  assert.equal(item.metrics[0]?.labelKey, 'modules.metric.views')
+  assert.equal(item.metrics[0]?.value, '5')
+  assert.equal(item.metrics[1]?.value, '12-03')
 })
 
 test('经验详情按规则顺序补小节，不再有使用记录', () => {
@@ -188,7 +199,7 @@ const userSummary: LemonMemoryEntrySummary = {
   dimension: 'preferences',
   sourceDays: 1,
   lastVerified: '2026-12-04',
-  counts: { positive: 0, negative: 0, uses: 1 },
+  sourceCount: 1,
 }
 
 const userDetail: LemonMemoryEntryDetail = {
@@ -235,7 +246,7 @@ test('用户认知待确认和过期状态分别给出提示', () => {
       userStatus: 'observed',
       kind: 'pattern',
       dimension: 'behavior',
-      counts: { positive: 0, negative: 0, uses: 3 },
+      sourceCount: 3,
       sourceDays: 3,
     } as LemonMemoryEntrySummary, t),
     {

@@ -1,8 +1,8 @@
 /**
  * 经验存储：只有 Active / Expired 两个状态。
  *
- * 状态完全由文件夹决定，不跟踪 uses/negative_uses，也没有自动升格。
- * 新建进 Active；过时或失效时移入 Expired，保留正文和来源。
+ * 状态完全由文件夹决定，不记录引用正负向，也没有自动升降格；阅读数单独存于状态目录。
+ * 新建进 Active；过时或失效时移入 Expired，保留正文、来源和阅读数。
  */
 
 import { readdir } from 'node:fs/promises'
@@ -13,6 +13,7 @@ import { AmbiguousError, ConflictError, InvalidDocumentError, NotFoundError } fr
 import { FieldError, ValidationError } from './errors.ts'
 import { resolvePin } from './pin.ts'
 import { withLock } from './lock.ts'
+import { clearViewBestEffort, readViews } from './status.ts'
 import {
   charLength,
   firstLine,
@@ -31,7 +32,7 @@ import type { EntrySummaryBase } from './types.ts'
 
 export const EXPERIENCE_STATUSES = ['active', 'expired'] as const
 export type ExperienceStatus = (typeof EXPERIENCE_STATUSES)[number]
-export const EXPERIENCE_SORTS = ['update_time', 'title', 'id'] as const
+export const EXPERIENCE_SORTS = ['update_time', 'title', 'id', 'views'] as const
 export type ExperienceSort = (typeof EXPERIENCE_SORTS)[number]
 
 const PATH_RE = /^E(\d+)-(.+)\.md$/
@@ -127,6 +128,7 @@ export interface ExperienceListOptions {
   sort?: ExperienceSort
   reverse?: boolean
   limit?: number
+  minViews?: number
   /** 附带全文正文（供检索建索引用，面板列表不要开） */
   includeBody?: boolean
 }
@@ -310,16 +312,16 @@ export class ExperienceStore {
     return { status, path, meta, body, version, sections }
   }
 
-  private view(entry: LoadedEntry): ExperienceView {
+  private view(entry: LoadedEntry, views = 0): ExperienceView {
     return {
-      ...this.summary(entry),
+      ...this.summary(entry, views),
       meta: { ...entry.meta },
       sections: { ...entry.sections },
       body: entry.body,
     }
   }
 
-  private summary(entry: LoadedEntry): ExperienceSummary {
+  private summary(entry: LoadedEntry, views = 0): ExperienceSummary {
     const meta = entry.meta
     return {
       id: this.idFromPath(entry.path),
@@ -334,7 +336,7 @@ export class ExperienceStore {
       pinned: meta.pinned === true,
       ...(meta.pinned_reason === undefined ? {} : { pinnedReason: String(meta.pinned_reason) }),
       preview: firstLine(entry.sections['概览']),
-      views: 0,
+      views,
       lastVerified: String(meta.last_verified),
       ...(meta.expired_at === null || meta.expired_at === undefined ? {} : { expiredAt: String(meta.expired_at) }),
     }
@@ -356,6 +358,9 @@ export class ExperienceStore {
     if (options.limit !== undefined && (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 500)) {
       throw new ValidationError([new FieldError('limit', '必须是 1-500 的整数')])
     }
+    if (options.minViews !== undefined && (!Number.isInteger(options.minViews) || options.minViews < 0)) {
+      throw new ValidationError([new FieldError('minViews', '必须是非负整数')])
+    }
     if (options.tag !== undefined) requireText(options.tag, 'tag')
     if (options.query !== undefined) requireText(options.query, 'query')
     return { status, sort, reverse: options.reverse ?? false, ...options }
@@ -367,6 +372,7 @@ export class ExperienceStore {
     const needle = opts.query?.toLowerCase()
     const items: ExperienceListItem[] = []
     const diagnostics: ExperienceListResult['diagnostics'] = []
+    const views = await readViews(this.root)
     for (const file of await this.files(this.statuses(opts.status))) {
       let entry: LoadedEntry
       try {
@@ -375,7 +381,9 @@ export class ExperienceStore {
         diagnostics.push({ path: file.path, message: String(error) })
         continue
       }
-      const summary = this.summary(entry)
+      const id = this.idFromPath(entry.path)
+      const summary = this.summary(entry, views[`experience:${id}`] ?? 0)
+      if (opts.minViews !== undefined && summary.views < opts.minViews) continue
       if (opts.tag !== undefined && !summary.tags.includes(opts.tag)) continue
       if (needle !== undefined) {
         const text = [summary.title, basename(file.path, '.md'), summary.tags.join(' '), entry.body]
@@ -392,6 +400,7 @@ export class ExperienceStore {
       if (opts.sort === 'id') {
         return (Number(left.id.slice(1)) - Number(right.id.slice(1))) * direction
       }
+      if (opts.sort === 'views') return (left.views - right.views) * direction
       return (
         left.updateTime.localeCompare(right.updateTime) * direction ||
         Number(left.id.slice(1)) - Number(right.id.slice(1))
@@ -423,7 +432,8 @@ export class ExperienceStore {
   }
 
   async get(id: string): Promise<ExperienceView> {
-    return this.view(await this.find(id))
+    const entry = await this.find(id)
+    return this.view(entry, (await readViews(this.root))[`experience:${id}`] ?? 0)
   }
 
   private async nextId(): Promise<string> {
@@ -475,6 +485,9 @@ export class ExperienceStore {
         const body = renderH2Sections(SECTION_ORDER, bodySections)
         try {
           const version = await createDocument(path, meta, body)
+          // 编号可能复用刚删除的最高号；清掉那次清理失败遗留的旧计数。
+          await clearViewBestEffort(this.root, 'experience', id)
+          const views = (await readViews(this.root))[`experience:${id}`] ?? 0
           return this.view({
             status: 'active',
             path,
@@ -482,7 +495,7 @@ export class ExperienceStore {
             body,
             version,
             sections: bodySections,
-          })
+          }, views)
         } catch (error) {
           if (error instanceof ConflictError) {
             last = error
@@ -495,7 +508,7 @@ export class ExperienceStore {
     })
   }
 
-  /** 修改标题、标签、来源或正文小节；条目保持 Active，不重置任何计数。 */
+  /** 修改标题、标签、来源或正文小节；条目保持 Active，保留阅读数。 */
   async update(id: string, expectedVersion: string, patch: ExperienceUpdate): Promise<ExperienceView> {
     if (!isPlainObject(patch)) {
       throw new ValidationError([new FieldError('patch', '必须是对象')])
@@ -506,6 +519,7 @@ export class ExperienceStore {
     }
 
     const entry = await this.find(id)
+    const views = (await readViews(this.root))[`experience:${id}`] ?? 0
     if (entry.status === 'expired') {
       throw new ValidationError([new FieldError('id', '已废弃，不能改；重新可用请新建 E 号')])
     }
@@ -539,7 +553,7 @@ export class ExperienceStore {
       !sameStrings(tags, entry.meta.tags as string[]) ||
       !sameStrings(sources, entry.meta.sources as string[]) ||
       !sameSections(sections, entry.sections)
-    if (!contentChanged && !pinChanged) return this.view(entry)
+    if (!contentChanged && !pinChanged) return this.view(entry, views)
 
     let today = ''
     if (contentChanged) {
@@ -591,7 +605,7 @@ export class ExperienceStore {
       body: newBody,
       version: newVersion,
       sections,
-    })
+    }, views)
   }
 
   /** 把一条经验移入 Expired，保留正文和历史；可记录替代它的 E 号。 */
@@ -602,6 +616,7 @@ export class ExperienceStore {
     supersededBy?: string,
   ): Promise<ExperienceView> {
     const entry = await this.find(id)
+    const views = (await readViews(this.root))[`experience:${id}`] ?? 0
     if (entry.status === 'expired') {
       throw new ValidationError([new FieldError('id', '已废弃，不能重复废弃')])
     }
@@ -638,7 +653,7 @@ export class ExperienceStore {
       body: newBody,
       version: newVersion,
       sections,
-    })
+    }, views)
   }
 
   /** 删除一条经验；版本不一致时拒绝。 */
@@ -646,6 +661,7 @@ export class ExperienceStore {
     const entry = await this.find(id)
     checkVersion(entry.path, expectedVersion, entry.version)
     await removeFile(entry.path, expectedVersion)
+    await clearViewBestEffort(this.root, 'experience', id)
     return { id, path: entry.path, version: entry.version, deleted: true }
   }
 
@@ -657,6 +673,7 @@ export class ExperienceStore {
     }
     const statuses: ExperienceStatus[] = options.includeExpired ? [...EXPERIENCE_STATUSES] : ['active']
     const hits: ExperienceSummary[] = []
+    const views = await readViews(this.root)
     for (const file of await this.files(statuses)) {
       let entry: LoadedEntry
       try {
@@ -664,7 +681,8 @@ export class ExperienceStore {
       } catch {
         continue
       }
-      const summary = this.summary(entry)
+      const id = this.idFromPath(entry.path)
+      const summary = this.summary(entry, views[`experience:${id}`] ?? 0)
       if (options.tag !== undefined && !summary.tags.includes(options.tag)) continue
       const text = [
         summary.title,

@@ -2,7 +2,7 @@
  * 知识 / 经验 / 用户认知三个模块共用的数据模型。
  *
  * 三套规则的正文骨架不同，但「列表要什么、详情要什么」是同构的：
- * 状态 + 两三个计数 + 按固定小节写的正文。
+ * 状态 + 阅读等少量指标 + 按固定小节写的正文。
  * 所以用一份结构描述，渲染交给 MemoryModuleView。
  */
 
@@ -41,10 +41,10 @@ export interface ModuleItem {
   statusTone: Tone
   /** 左栏筛选的主桶 id。 */
   filter: string
-  /** 额外命中条件：pinned / attention / rule / base 等。 */
+  /** 额外命中条件：pinned / rule / base 等。 */
   flags?: readonly string[]
   tags: readonly string[]
-  /** 列表第三行的紧凑信息，比如「正向 2 · 负向 0」。 */
+  /** 列表第三行的紧凑信息，比如阅读数与来源数。 */
   rowMeta?: readonly string[]
   metrics: readonly ModuleMetric[]
   banner?: ModuleBanner
@@ -53,11 +53,8 @@ export interface ModuleItem {
   updated: string
   /** 远端条目的当前版本，写回时带上去做并发校验。 */
   version?: string
-  /** 远端计数；mock 数据可以不写。 */
-  counts?: {
-    positive: number
-    negative: number
-  }
+  /** 智能体读取知识/经验详情的次数；mock 数据可以不写。 */
+  views?: number
   /** 顶部置顶原因，有就显示一行。 */
   pinnedReason?: string
   /** 来源列表；经验正文没有来源节，用它补一行。 */
@@ -65,6 +62,7 @@ export interface ModuleItem {
   /** 用户认知的 kind / 维度 / 来源天数；其它模块没有。 */
   userKind?: UserKind
   dimension?: UserDimension
+  sourceCount?: number
   sourceDays?: number
   /** 支持在详情里打开编辑弹窗。 */
   editable?: boolean

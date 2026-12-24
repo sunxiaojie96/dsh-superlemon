@@ -1,9 +1,9 @@
 /**
- * 知识：Items / Expired 两个状态，正负使用次数，负向到 3 必须处理。
+ * 知识：Items / Expired 两个状态；面板展示阅读数与更新时间。
  * 内容按 rules/knowledge/02-文件格式.md 的十一节顺序写。
  */
 
-import { Archive, CircleAlert, CircleCheck, LayoutList, ListChecks, Pin, Star } from 'lucide-react'
+import { Archive, CircleCheck, Eye, LayoutList, ListChecks, Pin, Star } from 'lucide-react'
 import type { ModuleConfig, ModuleItem } from '../model/types.ts'
 import { hasFlag } from '../model/types.ts'
 
@@ -17,12 +17,9 @@ const items: readonly ModuleItem[] = [
     filter: 'items',
     flags: ['pinned'],
     tags: ['编码/API请求', 'AKShare', '东财', '分页'],
-    rowMeta: ['正向 2', '负向 0'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '2', tone: 'success' },
-      { labelKey: 'modules.metric.negative', value: '0' },
-      { labelKey: 'modules.metric.views', value: '37' },
-    ],
+    rowMeta: ['阅读 37'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '37', tone: 'info' }],
+    views: 37,
     sections: [
       {
         name: '机制和事实',
@@ -45,10 +42,6 @@ const items: readonly ModuleItem[] = [
         ].join('\n'),
       },
       {
-        name: '使用记录',
-        text: '- 采集公告，按 K1 设 page_size=100 翻页，跑通。+1（来源为 records/202611/2026-11-13.md）',
-      },
-      {
         name: '修改记录',
         collapsed: true,
         text: '- 2026-11-12 建 K1。',
@@ -64,19 +57,10 @@ const items: readonly ModuleItem[] = [
     statusLabelKey: 'modules.status.active',
     statusTone: 'success',
     filter: 'items',
-    flags: ['attention'],
     tags: ['编码/API请求', '微信', '推送', '额度'],
-    rowMeta: ['正向 2', '负向 3'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '2', tone: 'success' },
-      { labelKey: 'modules.metric.negative', value: '3', tone: 'danger' },
-      { labelKey: 'modules.metric.views', value: '48' },
-    ],
-    banner: {
-      tone: 'danger',
-      titleKey: 'knowledge.banner.attention',
-      text: '下一次 Worker 运行必须处理：改适用范围或移入 Expired，不能挂着。',
-    },
+    rowMeta: ['阅读 48'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '48', tone: 'info' }],
+    views: 48,
     sections: [
       {
         name: '机制和事实',
@@ -96,17 +80,9 @@ const items: readonly ModuleItem[] = [
         text: '- 2026-11-18 压测：第 1001 条返回 45009；记录 records/202611/2026-11-18.md。',
       },
       {
-        name: '使用记录',
-        text: [
-          '- 按 1000 条估算推送量，第 1001 条被拒。−1（来源为 records/202611/2026-11-25.md）',
-          '- 12 月又按旧额度估，实际只能发 200 条。−1（来源为 records/202612/2026-12-01.md）',
-          '- 第三次仍按 1000 条排期，失败。−1（来源为 records/202612/2026-12-02.md）',
-        ].join('\n'),
-      },
-      {
         name: '修改记录',
         collapsed: true,
-        text: '- 2026-11-18 建 K4。\n- 2026-12-02 负向到 3 次，标记待处理。',
+        text: '- 2026-11-18 建 K4。\n- 2026-12-02 复核适用条件，待移入 Expired。',
       },
     ],
     filePath: 'knowledge/Items/K4-微信模板消息一天最多1000条.md',
@@ -120,12 +96,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'items',
     tags: ['市场与行业/数据', '复权', 'adj_factor'],
-    rowMeta: ['正向 5', '负向 1'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '5', tone: 'success' },
-      { labelKey: 'modules.metric.negative', value: '1', tone: 'warning' },
-      { labelKey: 'modules.metric.views', value: '64' },
-    ],
+    rowMeta: ['阅读 64'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '64', tone: 'info' }],
+    views: 64,
     sections: [
       {
         name: '机制和事实',
@@ -145,13 +118,6 @@ const items: readonly ModuleItem[] = [
         text: '- 2026-11-10 对比 3 只除权股，按因子还原后和行情软件一致；记录 records/202611/2026-11-10.md。',
       },
       {
-        name: '使用记录',
-        text: [
-          '- 复权价计算，按 K2 还原，跑通。+1（来源为 records/202611/2026-11-15.md）',
-          '- 用在分钟线上，没找到分钟级因子，失败。−1（来源为 records/202611/2026-11-20.md）',
-        ].join('\n'),
-      },
-      {
         name: '修改记录',
         collapsed: true,
         text: '- 2026-11-10 建 K2。',
@@ -168,12 +134,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'success',
     filter: 'items',
     tags: ['编码/插件', 'DSH', 'slot'],
-    rowMeta: ['正向 3', '负向 0'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '3', tone: 'success' },
-      { labelKey: 'modules.metric.negative', value: '0' },
-      { labelKey: 'modules.metric.views', value: '21' },
-    ],
+    rowMeta: ['阅读 21'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '21', tone: 'info' }],
+    views: 21,
     sections: [
       {
         name: '机制和事实',
@@ -193,10 +156,6 @@ const items: readonly ModuleItem[] = [
         text: '- 2026-12-02 实测：注释掉 inject 后侧边栏入口消失，恢复后重新出现；记录 records/202612/2026-12-02.md。',
       },
       {
-        name: '使用记录',
-        text: '- 写记忆面板时按 K3 用 inject，热更新后入口正常。+1（来源为 records/202612/2026-12-03.md）',
-      },
-      {
         name: '修改记录',
         collapsed: true,
         text: '- 2026-12-02 建 K3。',
@@ -214,12 +173,9 @@ const items: readonly ModuleItem[] = [
     filter: 'items',
     flags: ['pinned'],
     tags: ['市场与行业/财报', 'A股', '披露'],
-    rowMeta: ['正向 4', '负向 0'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '4', tone: 'success' },
-      { labelKey: 'modules.metric.negative', value: '0' },
-      { labelKey: 'modules.metric.views', value: '29' },
-    ],
+    rowMeta: ['阅读 29'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '29', tone: 'info' }],
+    views: 29,
     sections: [
       {
         name: '机制和事实',
@@ -239,10 +195,6 @@ const items: readonly ModuleItem[] = [
         text: '- 公开规则：《上市公司信息披露管理办法》，2025 修订版。',
       },
       {
-        name: '使用记录',
-        text: '- 排 4 月财报提醒，按 4-30 设截止，符合。+1（来源为 records/202604/2026-04-28.md）',
-      },
-      {
         name: '修改记录',
         collapsed: true,
         text: '- 2026-04-20 建 K6。\n- 2026-11-28 置顶：每次排期都要先看。',
@@ -259,12 +211,9 @@ const items: readonly ModuleItem[] = [
     statusTone: 'muted',
     filter: 'expired',
     tags: ['编码/网络', 'HTTP2', 'port'],
-    rowMeta: ['正向 1', '负向 2'],
-    metrics: [
-      { labelKey: 'modules.metric.positive', value: '1' },
-      { labelKey: 'modules.metric.negative', value: '2', tone: 'danger' },
-      { labelKey: 'modules.metric.views', value: '12' },
-    ],
+    rowMeta: ['阅读 12'],
+    metrics: [{ labelKey: 'modules.metric.views', value: '12', tone: 'info' }],
+    views: 12,
     banner: {
       tone: 'muted',
       titleKey: 'knowledge.banner.expired',
@@ -301,9 +250,8 @@ const items: readonly ModuleItem[] = [
 
 function rank(item: ModuleItem): number {
   if (hasFlag(item, 'pinned')) return 0
-  if (hasFlag(item, 'attention')) return 1
   if (item.filter === 'expired') return 3
-  return 2
+  return 1
 }
 
 export const knowledgeConfig: ModuleConfig = {
@@ -313,7 +261,7 @@ export const knowledgeConfig: ModuleConfig = {
   stats: (items) => [
     { labelKey: 'knowledge.stats.active', hintKey: 'knowledge.stats.active.hint', value: String(items.filter((item) => item.filter === 'items').length), icon: ListChecks },
     { labelKey: 'knowledge.stats.pinned', hintKey: 'knowledge.stats.pinned.hint', value: String(items.filter((item) => hasFlag(item, 'pinned')).length), icon: Star },
-    { labelKey: 'knowledge.stats.attention', hintKey: 'knowledge.stats.attention.hint', value: String(items.filter((item) => hasFlag(item, 'attention')).length), icon: CircleAlert },
+    { labelKey: 'knowledge.stats.views', hintKey: 'knowledge.stats.views.hint', value: String(items.reduce((sum, item) => sum + (item.views ?? 0), 0)), icon: Eye },
     { labelKey: 'knowledge.stats.expired', hintKey: 'knowledge.stats.expired.hint', value: String(items.filter((item) => item.filter === 'expired').length), icon: Archive },
   ],
   filterGroups: [
@@ -321,7 +269,6 @@ export const knowledgeConfig: ModuleConfig = {
       items: [
         { id: 'all', labelKey: 'modules.filter.all', icon: LayoutList, match: () => true },
         { id: 'pinned', labelKey: 'modules.filter.pinned', icon: Pin, match: (item) => hasFlag(item, 'pinned') },
-        { id: 'attention', labelKey: 'knowledge.filter.attention', icon: CircleAlert, match: (item) => hasFlag(item, 'attention'), dot: true, dotTone: 'danger' },
         { id: 'items', labelKey: 'modules.filter.active', icon: CircleCheck, match: (item) => item.filter === 'items' },
         { id: 'expired', labelKey: 'modules.filter.expired', icon: Archive, match: (item) => item.filter === 'expired' },
       ],

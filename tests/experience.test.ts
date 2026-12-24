@@ -200,7 +200,7 @@ test('experience update 拒绝无说明修改和版本冲突', async () => {
   }
 })
 
-test('experience create 直接进 Active，不写计数', async () => {
+test('experience create 直接进 Active，不写旧计数', async () => {
   const root = await tempRoot()
   try {
     const s = new ExperienceStore(root, () => new Date(2026, 11, 3))
@@ -221,6 +221,7 @@ test('experience create 直接进 Active，不写计数', async () => {
     assert.equal(created.path, join(root, 'experience', 'Active', 'E1-新结论.md'))
     assert.equal(created.meta.uses, undefined)
     assert.equal(created.meta.negative_uses, undefined)
+    assert.equal(created.views, 0)
     assert.equal(created.meta.validated_at, undefined)
     assert.match(created.sections['变更记录'] ?? '', /建为 E1（Active）/)
   } finally {

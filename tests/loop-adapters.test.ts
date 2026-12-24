@@ -19,7 +19,6 @@ const baseSummary: LemonMemoryEntrySummary = {
   createTime: '2026-11-28',
   updateTime: '2026-12-01',
   pinned: false,
-  counts: { positive: 0, negative: 0 },
 }
 
 const summary: LemonMemoryEntrySummary = {

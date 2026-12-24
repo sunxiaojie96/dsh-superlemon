@@ -164,7 +164,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         input: LemonMemorySearchInput,
         workspaceId?: string,
       ): Promise<RemoteResult<LemonMemorySearchResult>>
-      read(path: string, workspaceId?: string): Promise<RemoteResult<LemonMemoryEntryDetail>>
+      read(
+        path: string,
+        workspaceId?: string,
+      ): Promise<RemoteResult<LemonMemoryEntryDetail>>
       update(
         path: string,
         version: string,

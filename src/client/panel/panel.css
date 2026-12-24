@@ -2071,10 +2071,6 @@ body:not([data-ds-dark-theme]) .dmp-ws-popover {
   background: var(--dsw-alias-state-business-primary);
 }
 
-.dmp-mem-line-dot.is-danger {
-  background: var(--dmp-danger);
-}
-
 /* 追加型日志 */
 
 .dmp-mem-log {

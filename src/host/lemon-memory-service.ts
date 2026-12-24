@@ -163,7 +163,6 @@ function knowledgeSummary(item: KnowledgeSummary): LemonMemoryEntrySummary {
     ...(item.pinnedReason === undefined ? {} : { pinnedReason: item.pinnedReason }),
     views: item.views,
     ...(item.expiredAt === undefined ? {} : { expiredAt: item.expiredAt }),
-    counts: { positive: item.positiveUses, negative: item.negativeUses },
   }
 }
 
@@ -185,7 +184,6 @@ function experienceSummary(item: ExperienceSummary): LemonMemoryEntrySummary {
     views: item.views,
     lastVerified: item.lastVerified,
     ...(item.expiredAt === undefined ? {} : { expiredAt: item.expiredAt }),
-    counts: { positive: 0, negative: 0 },
   }
 }
 
@@ -225,7 +223,6 @@ function recordSummary(item: RecordSummary): LemonMemoryEntrySummary {
     entryCount: item.entryCount,
     sessions: item.sessions,
     ...(item.lastEntryAt === undefined ? {} : { lastEntryAt: item.lastEntryAt }),
-    counts: { positive: 0, negative: 0 },
   }
 }
 
@@ -259,7 +256,6 @@ function openLoopSummary(item: OpenLoopSummary): LemonMemoryEntrySummary {
     ...(item.due === undefined ? {} : { due: item.due }),
     ...(item.dueReason === undefined ? {} : { dueReason: item.dueReason }),
     ...(item.nextReview === undefined ? {} : { nextReview: item.nextReview }),
-    counts: { positive: 0, negative: 0 },
   }
 }
 
@@ -290,10 +286,10 @@ function userSummary(item: UserSummary): LemonMemoryEntrySummary {
     kind: item.kind,
     dimension: item.dimension,
     sourceDays: item.sourceDays,
+    sourceCount: item.sourceCount,
     lastVerified: item.lastVerified,
     ...(item.confirmedAt === undefined ? {} : { confirmedAt: item.confirmedAt }),
     ...(item.expiredAt === undefined ? {} : { expiredAt: item.expiredAt }),
-    counts: { positive: 0, negative: 0, uses: item.sourceCount },
   }
 }
 
@@ -829,20 +825,27 @@ export class LemonMemoryService extends TypertRemoteService {
     }
   }
 
-  /** 按记忆库相对路径读取一条条目详情。 */
-  async read(path: string, workspaceId?: string): Promise<LemonMemoryEntryDetail> {
+  /** 按记忆库相对路径读取一条条目详情；读取本身不改变阅读数，只有智能体读取工具会累计。 */
+  async read(
+    path: string,
+    workspaceId?: string,
+  ): Promise<LemonMemoryEntryDetail> {
     const status = await this.status(workspaceId)
     const { module, name } = this.resolveEntryPath(status, path)
 
     if (module === 'knowledge') {
       const id = /^(K\d+)-/.exec(name)?.[1]
       if (!id) throw new Error(`不是知识文件：${path}`)
-      return knowledgeDetail(await new KnowledgeStore(status.memoryRoot!).get(id))
+      const root = status.memoryRoot!
+      const item = await new KnowledgeStore(root).get(id)
+      return knowledgeDetail(item)
     }
     if (module === 'experience') {
       const id = /^(E\d+)-/.exec(name)?.[1]
       if (!id) throw new Error(`不是经验文件：${path}`)
-      return experienceDetail(await new ExperienceStore(status.memoryRoot!).get(id))
+      const root = status.memoryRoot!
+      const item = await new ExperienceStore(root).get(id)
+      return experienceDetail(item)
     }
     if (module === 'records') {
       const date = name.replace(/\.md$/, '')

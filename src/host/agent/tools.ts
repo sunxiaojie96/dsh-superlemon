@@ -14,6 +14,7 @@ import { ExperienceStore } from '../memory/experience.ts'
 import { KnowledgeStore } from '../memory/knowledge.ts'
 import { OpenLoopsStore } from '../memory/open-loops.ts'
 import { RecordsStore } from '../memory/records.ts'
+import { recordViewBestEffort } from '../memory/status.ts'
 import { UserStore } from '../memory/user.ts'
 import { readDate } from '../memory/validation.ts'
 import { searchMemory } from '../retrieval/service.ts'
@@ -70,6 +71,7 @@ interface DetailResult {
   path: string
   version: string
   updated: string
+  views?: number
   kind?: string
   dimension?: string
   group?: string
@@ -83,6 +85,7 @@ interface ListRow {
   status?: string
   tags?: string[]
   updated: string
+  views?: number
   version: string
   preview?: string
   kind?: string
@@ -158,6 +161,7 @@ function listRowLine(row: ListRow): string {
   } else {
     if (row.status !== undefined) parts.push(`status: ${row.status}`)
     parts.push(`updated: ${row.updated}`, `version: ${row.version}`)
+    if (row.views !== undefined) parts.push(`views: ${row.views}`)
     if (row.kind !== undefined) parts.push(`kind: ${row.kind}`)
     if (row.dimension !== undefined) parts.push(`dimension: ${row.dimension}`)
     if (row.sourceCount !== undefined) parts.push(`sources: ${row.sourceCount} 条/${row.sourceDays ?? 0} 天`)
@@ -233,6 +237,7 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
   let detail: DetailResult
   if (/^K\d+$/.test(id)) {
     const view = await new KnowledgeStore(root).get(id)
+    const views = (await recordViewBestEffort(root, 'knowledge', id)) ?? view.views
     detail = {
       id: view.id,
       module: 'knowledge',
@@ -243,10 +248,12 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
+      views,
       sections: sectionsOf(view.sections),
     }
   } else if (/^E\d+$/.test(id)) {
     const view = await new ExperienceStore(root).get(id)
+    const views = (await recordViewBestEffort(root, 'experience', id)) ?? view.views
     detail = {
       id: view.id,
       module: 'experience',
@@ -257,6 +264,7 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
+      views,
       sections: sectionsOf(view.sections),
     }
   } else if (/^U\d+$/.test(id)) {
@@ -317,6 +325,7 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
     ...(detail.dimension === undefined ? [] : [`dimension: ${detail.dimension}`]),
     `updated: ${detail.updated}`,
     `version: ${detail.version}`,
+    ...(detail.views === undefined ? [] : [`views: ${detail.views}`]),
     `path: ${detail.path}`,
     ...(detail.tags.length === 0 ? [] : [`tags: ${detail.tags.join('、')}`]),
     ...(detail.sources.length === 0 ? [] : [`sources: ${detail.sources.join('、')}`]),
@@ -363,6 +372,7 @@ async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext
       status: item.status,
       tags: item.tags,
       updated: item.updateTime,
+      views: item.views,
       version: item.version,
       preview: item.preview,
     }))
@@ -380,6 +390,7 @@ async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext
       status: item.status,
       tags: item.tags,
       updated: item.updateTime,
+      views: item.views,
       version: item.version,
       preview: item.preview,
     }))

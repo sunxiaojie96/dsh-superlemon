@@ -73,7 +73,6 @@ test('详情映射成可写回的记录，条目数兜底用 entries.length', ()
     createTime: '2026-12-03',
     updateTime: '2026-12-03',
     pinned: false,
-    counts: { positive: 0, negative: 0 },
     meta: {},
     sections: {},
     body: '',

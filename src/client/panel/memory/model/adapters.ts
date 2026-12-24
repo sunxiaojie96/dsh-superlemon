@@ -26,7 +26,6 @@ const KNOWLEDGE_SECTIONS = [
   '争议与未解决问题',
   '关联知识',
   '依据来源',
-  '使用记录',
   '修改记录',
 ] as const
 
@@ -112,45 +111,9 @@ function buildSections(
 
 export function knowledgeItem(summary: LemonMemoryEntrySummary, t: Translate): ModuleItem {
   const status = knowledgeStatus(summary.status)
-  const negative = summary.counts.negative
+  const views = summary.views ?? 0
   const metrics: ModuleMetric[] = [
-    { labelKey: 'modules.metric.positive', value: String(summary.counts.positive), tone: 'success' },
-    { labelKey: 'modules.metric.negative', value: String(negative), tone: negative > 0 ? 'warning' : 'default' },
-    { labelKey: 'modules.metric.updated', value: shortDate(summary.updateTime) },
-  ]
-
-  return {
-    id: summary.id,
-    title: summary.title,
-    subtitle: summary.preview || summary.title,
-    statusLabelKey: status.labelKey,
-    statusTone: status.tone,
-    filter: status.filter,
-    flags: [
-      ...(summary.pinned ? ['pinned'] : []),
-      ...(negative >= 3 ? ['attention'] : []),
-    ],
-    tags: summary.tags,
-    rowMeta: [
-      `${t('modules.metric.positive')} ${summary.counts.positive}`,
-      `${t('modules.metric.negative')} ${negative}`,
-    ],
-    metrics,
-    sections: [],
-    filePath: summary.path,
-    updated: summary.updateTime,
-    version: summary.version,
-    counts: summary.counts,
-    ...(summary.pinnedReason === undefined ? {} : { pinnedReason: summary.pinnedReason }),
-    sources: summary.sources,
-    editable: summary.status !== 'expired',
-    deletable: true,
-  }
-}
-
-export function experienceItem(summary: LemonMemoryEntrySummary, t: Translate): ModuleItem {
-  const status = experienceStatus(summary.status)
-  const metrics: ModuleMetric[] = [
+    { labelKey: 'modules.metric.views', value: String(views), tone: 'info' },
     { labelKey: 'modules.metric.updated', value: shortDate(summary.updateTime) },
   ]
 
@@ -163,13 +126,44 @@ export function experienceItem(summary: LemonMemoryEntrySummary, t: Translate): 
     filter: status.filter,
     flags: summary.pinned ? ['pinned'] : [],
     tags: summary.tags,
-    rowMeta: [],
+    rowMeta: [`${t('modules.metric.views')} ${views}`],
     metrics,
     sections: [],
     filePath: summary.path,
     updated: summary.updateTime,
     version: summary.version,
-    counts: summary.counts,
+    views,
+    ...(summary.pinnedReason === undefined ? {} : { pinnedReason: summary.pinnedReason }),
+    sources: summary.sources,
+    editable: summary.status !== 'expired',
+    deletable: true,
+  }
+}
+
+export function experienceItem(summary: LemonMemoryEntrySummary, t: Translate): ModuleItem {
+  const status = experienceStatus(summary.status)
+  const views = summary.views ?? 0
+  const metrics: ModuleMetric[] = [
+    { labelKey: 'modules.metric.views', value: String(views), tone: 'info' },
+    { labelKey: 'modules.metric.updated', value: shortDate(summary.updateTime) },
+  ]
+
+  return {
+    id: summary.id,
+    title: summary.title,
+    subtitle: summary.preview || summary.title,
+    statusLabelKey: status.labelKey,
+    statusTone: status.tone,
+    filter: status.filter,
+    flags: summary.pinned ? ['pinned'] : [],
+    tags: summary.tags,
+    rowMeta: [`${t('modules.metric.views')} ${views}`],
+    metrics,
+    sections: [],
+    filePath: summary.path,
+    updated: summary.updateTime,
+    version: summary.version,
+    views,
     ...(summary.pinnedReason === undefined ? {} : { pinnedReason: summary.pinnedReason }),
     sources: summary.sources,
     editable: summary.status !== 'expired',
@@ -182,7 +176,6 @@ export function withKnowledgeDetail(
   detail: LemonMemoryEntryDetail,
   t: Translate,
 ): ModuleItem {
-  const negative = item.counts?.negative ?? 0
   let banner: ModuleBanner | undefined
   if (detail.status === 'expired') {
     const at = metaText(detail, 'expired_at')
@@ -192,13 +185,8 @@ export function withKnowledgeDetail(
       titleKey: 'knowledge.banner.expired',
       text: [at, reason].filter((value): value is string => value !== undefined).join(' · '),
     }
-  } else if (negative >= 3) {
-    banner = {
-      tone: 'danger',
-      titleKey: 'knowledge.banner.attention',
-      text: fill(t('knowledge.banner.attentionText'), negative),
-    }
   }
+  const views = detail.views ?? item.views ?? 0
 
   return {
     ...item,
@@ -209,7 +197,12 @@ export function withKnowledgeDetail(
     filePath: detail.path,
     updated: detail.updateTime,
     version: detail.version,
-    counts: detail.counts,
+    views,
+    metrics: [
+      { labelKey: 'modules.metric.views', value: String(views), tone: 'info' },
+      { labelKey: 'modules.metric.updated', value: shortDate(detail.updateTime) },
+    ],
+    rowMeta: [`${t('modules.metric.views')} ${views}`],
     sections: buildSections(detail, KNOWLEDGE_SECTIONS, '概览', '修改记录'),
     ...(banner === undefined ? {} : { banner }),
   }
@@ -233,6 +226,7 @@ export function withExperienceDetail(
         .join(' · '),
     }
   }
+  const views = detail.views ?? item.views ?? 0
 
   return {
     ...item,
@@ -243,7 +237,12 @@ export function withExperienceDetail(
     filePath: detail.path,
     updated: detail.updateTime,
     version: detail.version,
-    counts: detail.counts,
+    views,
+    metrics: [
+      { labelKey: 'modules.metric.views', value: String(views), tone: 'info' },
+      { labelKey: 'modules.metric.updated', value: shortDate(detail.updateTime) },
+    ],
+    rowMeta: [`${t('modules.metric.views')} ${views}`],
     sections: buildSections(detail, EXPERIENCE_SECTIONS, '概览', '变更记录'),
     ...(banner === undefined ? {} : { banner }),
   }
@@ -256,7 +255,7 @@ export function userItem(summary: LemonMemoryEntrySummary, t: Translate): Module
   const meta = userStatusMeta(status)
   const kindLabel = t(USER_KIND_LABEL[kind])
   const dimensionLabel = t(USER_DIMENSION_LABEL[dimension])
-  const sourceCount = summary.counts.uses ?? summary.counts.positive
+  const sourceCount = summary.sourceCount ?? 0
   const sourceDays = summary.sourceDays ?? 0
   const sourcesValue = fill(t('user.sourcesValue'), sourceCount, sourceDays)
   const metrics: ModuleMetric[] = [
@@ -284,7 +283,7 @@ export function userItem(summary: LemonMemoryEntrySummary, t: Translate): Module
     filePath: summary.path,
     updated: summary.updateTime,
     version: summary.version,
-    counts: summary.counts,
+    sourceCount,
     userKind: kind,
     dimension,
     sourceDays,
@@ -301,6 +300,7 @@ export function withUserDetail(
   const kind = detail.kind ?? item.userKind ?? 'fact'
   const status = detail.userStatus ?? (detail.status as UserStatus)
   const sourceDays = detail.sourceDays ?? item.sourceDays ?? 0
+  const sourceCount = detail.sourceCount ?? item.sourceCount ?? 0
   const lead = USER_SECTION_ORDER[kind][0] ?? '说明'
 
   let banner: ModuleBanner | undefined
@@ -340,7 +340,7 @@ export function withUserDetail(
     filePath: detail.path,
     updated: detail.updateTime,
     version: detail.version,
-    counts: detail.counts,
+    sourceCount,
     userKind: kind,
     sourceDays,
     sections: buildSections(detail, USER_SECTION_ORDER[kind], lead, '变更记录'),
