@@ -5,7 +5,7 @@
  * Client 只依赖本文件，避免把宿主模块打进浏览器包。
  */
 
-import type { JobOutcome, RunTrigger, TriggerKind } from './trigger.ts'
+import type { JobDoneCondition, JobSignal, RunTrigger, TriggerKind } from './trigger.ts'
 
 /** 任务配置里的触发方式；通用判别字段见 shared/trigger.ts。 */
 export type WatchdogTriggerKind = Exclude<TriggerKind, 'self-wake'>
@@ -32,7 +32,7 @@ export interface WatchdogWorkerDoneView {
 export interface WatchdogJobDoneView {
   /** 上游 job 名（同工作区）。 */
   after: string
-  on: readonly JobOutcome[]
+  on: readonly JobDoneCondition[]
 }
 
 export interface WatchdogJobRow {
@@ -57,6 +57,8 @@ export interface WatchdogJobRow {
   nextRunAt: string | null
   lastRunAt: string | null
   lastOutcome: string | null
+  /** 上次成功运行时脚本声明的业务信号；旧状态或未声明时为 null。 */
+  lastSignal?: JobSignal | null
   lastNote: string | null
   lastLog: string | null
   lastDurationMs: number | null
@@ -118,8 +120,8 @@ export interface WatchdogCreateWorkerDoneInput {
 
 export interface WatchdogCreateJobDoneInput {
   after: string
-  /** success / failure / timeout / error / interrupted / unsuccessful / any；可写数组。默认 success。 */
-  on?: JobOutcome | readonly JobOutcome[] | undefined
+  /** success / failure / timeout / error / interrupted / ready / idle / unsuccessful / any；可写数组。默认 success。 */
+  on?: JobDoneCondition | readonly JobDoneCondition[] | undefined
 }
 
 export interface WatchdogCreateInput {

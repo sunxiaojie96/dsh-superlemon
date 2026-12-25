@@ -12,8 +12,24 @@ export type RunTrigger = TriggerKind | 'manual'
 /** job 的一次完成结果；interrupted 由重启补记，不是 runner 直接产出。 */
 export type JobOutcome = 'success' | 'failure' | 'timeout' | 'error' | 'interrupted'
 
-/** job-done 的配置条件；unsuccessful 是四种非 success 的简写。 */
-export type JobDoneCondition = JobOutcome | 'unsuccessful' | 'any'
+/**
+ * job 脚本在成功退出时声明的业务信号：
+ * ready 表示有下一步可做，idle 表示本轮无事可做。
+ * 信号只描述成功运行；失败、超时、错误、中断不携带信号。
+ */
+export type JobSignal = 'ready' | 'idle'
+
+export const JOB_SIGNALS: readonly JobSignal[] = ['ready', 'idle']
+
+export function isJobSignal(value: unknown): value is JobSignal {
+  return value === 'ready' || value === 'idle'
+}
+
+/**
+ * job-done 的配置条件：结果（success/failure/...）、业务信号（ready/idle）
+ * 或简写（unsuccessful/any）。多个条件之间是“或”的关系。
+ */
+export type JobDoneCondition = JobOutcome | JobSignal | 'unsuccessful' | 'any'
 
 /** self-wake：Worker 在运行时用工具给自己安排下一次唤醒。 */
 export const SELF_WAKE_MIN_SECONDS = 60

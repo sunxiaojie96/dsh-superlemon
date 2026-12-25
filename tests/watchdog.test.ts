@@ -786,6 +786,86 @@ test('job-done：上游 job 完成后触发下游 job，按 on 过滤', async (t
   assert.equal(runner.calls[3]?.env.LEMON_WATCHDOG_JOB, 'consumer-fail')
 })
 
+test('job-done：下游按 ready / idle 业务信号条件触发，并记录到状态与台账', async (t) => {
+  const workspace = tempWorkspace(t)
+  writeJob(workspace, 'producer', ['command: /bin/echo ok', 'schedule: "0 9 * * *"'].join('\n'))
+  writeJob(
+    workspace,
+    'consumer-ready',
+    ['command: /bin/echo ready', 'trigger: job-done', 'job_done:', '  after: producer', '  on: ready'].join('\n'),
+  )
+  writeJob(
+    workspace,
+    'consumer-idle',
+    ['command: /bin/echo idle', 'trigger: job-done', 'job_done:', '  after: producer', '  on: idle'].join('\n'),
+  )
+  writeJob(
+    workspace,
+    'consumer-success',
+    ['command: /bin/echo ok', 'trigger: job-done', 'job_done:', '  after: producer', '  on: success'].join('\n'),
+  )
+  const { service, runner, clock } = makeService(workspace)
+  t.after(() => service.stop())
+  service.start()
+  service.reload()
+  await service.dispatch()
+
+  // 成功且 ready：只触发 ready 和 success 两个下游。
+  service.runManual('producer')
+  assert.equal(runner.calls.length, 1)
+  const signalFile = runner.calls[0]?.env.LEMON_WATCHDOG_SIGNAL_FILE
+  assert.ok(signalFile !== undefined && signalFile.endsWith('.signal'))
+  writeFileSync(signalFile, 'ready')
+  runner.completeLast({ ...successResult, jobSignal: 'ready' })
+  await tick()
+  await tick()
+  assert.equal(existsSync(signalFile), false, '收尾后应清理本次运行的信号文件')
+  const producerRow = service.list().find((item) => item.name === 'producer')
+  assert.equal(producerRow?.lastOutcome, 'success')
+  assert.equal(producerRow?.lastSignal, 'ready')
+  const ledgerFile = join(workspace, '.lemon', 'runtime', 'jobs', 'ledger', 'jobs', '2026-12-06.jsonl')
+  const ledger = readFileSync(ledgerFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+  assert.equal(ledger.at(-1)?.jobSignal, 'ready')
+
+  clock.now = new Date(clock.now.getTime() + 6_000)
+  await service.dispatch()
+  const firstWave = runner.calls.slice(1).map((call) => call.env.LEMON_WATCHDOG_JOB).sort()
+  assert.deepEqual(firstWave, ['consumer-ready', 'consumer-success'])
+  for (let index = 0; index < 2; index += 1) runner.completeLast(successResult)
+  await tick()
+  await tick()
+
+  // 成功且 idle：只触发 idle 和 success 两个下游。
+  service.runManual('producer')
+  runner.completeLast({ ...successResult, jobSignal: 'idle' })
+  await tick()
+  await tick()
+  assert.equal(service.list().find((item) => item.name === 'producer')?.lastSignal, 'idle')
+  clock.now = new Date(clock.now.getTime() + 6_000)
+  await service.dispatch()
+  const secondWave = runner.calls.slice(4).map((call) => call.env.LEMON_WATCHDOG_JOB).sort()
+  assert.deepEqual(secondWave, ['consumer-idle', 'consumer-success'])
+  for (let index = 0; index < 2; index += 1) runner.completeLast(successResult)
+  await tick()
+  await tick()
+
+  // 失败运行即使环境里写了 ready，也不携带信号，只按 failure 匹配。
+  service.runManual('producer')
+  const failedSignalFile = runner.calls[6]?.env.LEMON_WATCHDOG_SIGNAL_FILE
+  assert.ok(failedSignalFile !== undefined)
+  writeFileSync(failedSignalFile, 'ready')
+  runner.completeLast({ ...successResult, outcome: 'failure', exitCode: 1, jobSignal: 'ready' })
+  await tick()
+  await tick()
+  assert.equal(existsSync(failedSignalFile), false, '失败运行也要清理信号文件')
+  const failedRow = service.list().find((item) => item.name === 'producer')
+  assert.equal(failedRow?.lastOutcome, 'failure')
+  assert.equal(failedRow?.lastSignal, null)
+  clock.now = new Date(clock.now.getTime() + 6_000)
+  await service.dispatch()
+  assert.equal(runner.calls.length, 7, '失败运行不应触发 ready / idle / success 下游')
+})
+
 test('tokenize：引号、转义和空参数', () => {
   assert.deepEqual(tokenizeCommand('python3 run.py --name "a b"'), ['python3', 'run.py', '--name', 'a b'])
   assert.deepEqual(tokenizeCommand("sh -c 'echo hi'"), ['sh', '-c', 'echo hi'])
@@ -811,6 +891,7 @@ test('状态：往返、原子写和损坏文件', (t) => {
       pending: null,
     },
     lastOutcome: 'success',
+    lastSignal: null,
     lastNote: null,
     lastDurationMs: 12,
     active: null,
@@ -1080,6 +1161,42 @@ test('runner：真实执行、日志落盘和超时杀进程组', async (t) => {
   assert.ok(timedOut.durationMs < 5000)
 })
 
+test('runner：脚本写入 LEMON_WATCHDOG_SIGNAL_FILE 的信号只在成功时产出 ready / idle，未知值忽略', async (t) => {
+  const dir = tempWorkspace(t)
+  const run = async (code: string): Promise<ScriptResult> => {
+    const signalFile = join(dir, `signal-${Math.random().toString(36).slice(2)}.signal`)
+    return runScript({
+      argv: [process.execPath, '-e', code],
+      cwd: dir,
+      env: { ...process.env, LEMON_WATCHDOG_SIGNAL_FILE: signalFile },
+      logFile: join(dir, `signal-${Math.random().toString(36).slice(2)}.log`),
+      signalFile,
+      timeoutMs: 5000,
+    }).promise
+  }
+  const write = (value: string): string => `require('node:fs').writeFileSync(process.env.LEMON_WATCHDOG_SIGNAL_FILE, ${JSON.stringify(value)})`
+
+  const ready = await run(write('ready'))
+  assert.equal(ready.outcome, 'success')
+  assert.equal(ready.jobSignal, 'ready')
+
+  const idle = await run(write(' idle\n'))
+  assert.equal(idle.outcome, 'success')
+  assert.equal(idle.jobSignal, 'idle')
+
+  const unknown = await run(write('later'))
+  assert.equal(unknown.outcome, 'success')
+  assert.equal(unknown.jobSignal, null)
+
+  const missing = await run('process.exit(0)')
+  assert.equal(missing.outcome, 'success')
+  assert.equal(missing.jobSignal, null)
+
+  const failed = await run(`${write('ready')}; process.exit(1)`)
+  assert.equal(failed.outcome, 'failure')
+  assert.equal(failed.jobSignal, null)
+})
+
 test('setJobEnabled：改写 job.yml 的 enabled 字段', (t) => {
   const workspace = tempWorkspace(t)
   writeJob(workspace, 'demo', [
@@ -1120,10 +1237,15 @@ test('台账与日志：只保留最近 30 天', (t) => {
   writeFileSync(oldLog, 'old\n')
   const newLog = join(runtimeDir, 'logs', 'demo', '2026-12-06.log')
   writeFileSync(newLog, 'new\n')
+  const oldSignal = join(runtimeDir, 'logs', 'demo', '2026-01-01.log.demo.20260101T000000.abc.signal')
+  writeFileSync(oldSignal, 'ready')
+  const newSignal = join(runtimeDir, 'logs', 'demo', '2026-12-06.log.demo.20261206T000000.abc.signal')
+  writeFileSync(newSignal, 'idle')
 
   const ancient = new Date(Date.now() - 40 * 86_400_000)
   utimesSync(oldLedger, ancient, ancient)
   utimesSync(oldLog, ancient, ancient)
+  utimesSync(oldSignal, ancient, ancient)
 
   pruneLedger(runtimeDir, 30)
   pruneLogs(runtimeDir, 30)
@@ -1132,6 +1254,8 @@ test('台账与日志：只保留最近 30 天', (t) => {
   assert.equal(existsSync(newLedger), true)
   assert.equal(existsSync(oldLog), false)
   assert.equal(existsSync(newLog), true)
+  assert.equal(existsSync(oldSignal), false)
+  assert.equal(existsSync(newSignal), true)
 })
 
 test('deleteJob：删除任务目录并刷新列表', (t) => {

@@ -88,6 +88,17 @@ function normalizeRecord(record: WorkerRunRecord): WorkerRunRecord {
   // 旧记录没有 reported；不要让坏值被 UI 当成“报告”。
   if (typeof record.reported !== 'boolean') delete normalized.reported
   if (typeof normalized.input !== 'string' || normalized.input === '') delete normalized.input
+  // 旧记录没有触发条件；坏值或空串直接丢弃，避免 UI 拼出残缺文案。
+  if (typeof normalized.triggerAfter !== 'string' || normalized.triggerAfter.trim() === '') {
+    delete normalized.triggerAfter
+  } else {
+    normalized.triggerAfter = normalized.triggerAfter.trim()
+  }
+  if (typeof normalized.triggerOn !== 'string' || normalized.triggerOn.trim() === '') {
+    delete normalized.triggerOn
+  } else {
+    normalized.triggerOn = normalized.triggerOn.trim()
+  }
   if (
     !isSeqNumber(normalized.seqStart)
     || !isSeqNumber(normalized.seqEnd)

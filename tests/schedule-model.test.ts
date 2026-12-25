@@ -195,3 +195,28 @@ test('完全相同的重复历史行也会分到不同的 key，job 的重复 ru
   assert.equal(jobLane.runs[0]?.runId, jobLane.runs[1]?.runId)
   assert.equal(new Set(jobLane.runs.map((run) => run.key)).size, 2)
 })
+
+test('job 泳道保留业务信号，下游 job-done 条件原样带出', () => {
+  const lanes = buildLanes({
+    jobs: [
+      { ...job(), lastOutcome: 'success', lastSignal: 'ready' },
+      {
+        ...job(),
+        name: 'after-ready',
+        trigger: 'job-done',
+        jobDone: { after: 'demo-job', on: ['ready', 'idle'] },
+      },
+    ],
+    workers: [],
+    jobRunning: new Map(),
+    workerRunning: new Map(),
+    windowStart: WINDOW_START,
+    windowEnd: WINDOW_END,
+  })
+  const producer = lanes.find((lane) => lane.name === 'demo-job')
+  assert.equal(producer?.lastSignal, 'ready')
+  const consumer = lanes.find((lane) => lane.name === 'after-ready')
+  assert.equal(consumer?.lastSignal, null)
+  assert.equal(consumer?.upstreamOn, 'ready,idle')
+  assert.deepEqual(consumer?.upstream, { kind: 'job', name: 'demo-job' })
+})

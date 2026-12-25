@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync
 import { dirname, join } from 'node:path'
 
 import type { WatchdogRunTrigger } from '../../shared/watchdog.ts'
+import type { JobSignal } from '../../shared/trigger.ts'
 
 export interface LedgerEntry {
   ts: string
@@ -23,6 +24,8 @@ export interface LedgerEntry {
   durationMs: number
   exitCode: number | null
   signal: string | null
+  /** 脚本声明的业务信号；旧台账没有这个字段。 */
+  jobSignal?: JobSignal | null
   log: string
   note: string | null
 }
@@ -162,7 +165,8 @@ export function pruneLogs(runtimeDir: string, keepDays: number): void {
       continue
     }
     for (const name of names) {
-      if (!/^\d{4}-\d{2}-\d{2}\.log$/.test(name)) continue
+      // 每次运行的信号文件形如 `<date>.log.<runId>.signal`，随日志一起清理。
+      if (!/^\d{4}-\d{2}-\d{2}\.log(\.[A-Za-z0-9_.-]+\.signal)?$/.test(name)) continue
       const file = join(jobDir, name)
       try {
         if (statSync(file).mtimeMs < cutoff) rmSync(file, { force: true })

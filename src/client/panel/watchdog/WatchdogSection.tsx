@@ -32,6 +32,11 @@ import type {
   WatchdogJobRow,
 } from '../../../shared/watchdog.ts'
 import type { SectionProps } from '../types.ts'
+import {
+  triggerKindLabel,
+  upstreamTriggerText,
+  upstreamWaitingText,
+} from '../trigger/labels.ts'
 import { OPEN_TAB_EVENT, consumePanelFocus, focusRowName, type OpenTabDetail } from '../open-tab.ts'
 
 const POLL_MS = 5000
@@ -403,15 +408,10 @@ function WatchdogBoard({ t, client, workspaceRoot, active = true }: BoardProps) 
                     <FolderSearch size={12} className="dmp-wd-meta-icon dmp-wd-meta-icon-cron" aria-hidden="true" />
                     <code className="dmp-wd-cron">{row.fileChange?.path ? row.fileChange.path : '—'}</code>
                   </>
-                ) : row.trigger === 'worker-done' ? (
-                  <>
-                    <CalendarClock size={12} className="dmp-wd-meta-icon dmp-wd-meta-icon-cron" aria-hidden="true" />
-                    <code className="dmp-wd-cron">{row.workerDone?.after ?? '—'}</code>
-                  </>
                 ) : (
                   <>
                     <CalendarClock size={12} className="dmp-wd-meta-icon dmp-wd-meta-icon-cron" aria-hidden="true" />
-                    <code className="dmp-wd-cron">{row.trigger}</code>
+                    <span className="dmp-wd-trigger-text">{jobTriggerText(t, row)}</span>
                   </>
                 )}
               </span>
@@ -490,16 +490,18 @@ function WatchdogBoard({ t, client, workspaceRoot, active = true }: BoardProps) 
                       ? t('wd.schedule')
                       : detailRow.trigger === 'file-change'
                         ? t('wd.watch')
-                        : t('wd.workerDone')}
+                        : t('wd.trigger')}
                   </dt>
                   <dd>
-                    <code className="dmp-wd-cron-text">
-                      {detailRow.trigger === 'cron'
-                        ? detailRow.schedule
-                        : detailRow.trigger === 'file-change'
-                          ? detailRow.fileChange?.path || '—'
-                          : detailRow.workerDone?.after ?? '—'}
-                    </code>
+                    {detailRow.trigger === 'cron' || detailRow.trigger === 'file-change' ? (
+                      <code className="dmp-wd-cron-text">
+                        {detailRow.trigger === 'cron'
+                          ? detailRow.schedule
+                          : detailRow.fileChange?.path || '—'}
+                      </code>
+                    ) : (
+                      jobTriggerText(t, detailRow)
+                    )}
                   </dd>
                 </div>
                 {detailRow.fileChange != null && detailRow.fileChange.path !== '' && (
@@ -522,14 +524,9 @@ function WatchdogBoard({ t, client, workspaceRoot, active = true }: BoardProps) 
                     </div>
                   </>
                 )}
-                {detailRow.workerDone != null && (
-                  <>
-                    <div><dt>{t('wd.workerAfter')}</dt><dd>{detailRow.workerDone.after}</dd></div>
-                    <div><dt>{t('wd.workerOn')}</dt><dd>{workerOnLabel(t, detailRow.workerDone.on)}</dd></div>
-                  </>
-                )}
                 <div><dt>{t('wd.nextRunLabel')}</dt><dd className="dmp-wd-next-text">{nextRunText(t, detailRow)}</dd></div>
                 <div><dt>{t('wd.lastRunLabel')}</dt><dd>{lastRunText(t, detailRow)}</dd></div>
+                <div><dt>{t('wd.jobSignal')}</dt><dd className={detailRow.lastSignal == null ? 'dmp-wd-dim' : undefined}>{signalLabel(t, detailRow)}</dd></div>
                 <div><dt>{t('wd.duration')}</dt><dd>{formatDuration(detailRow.lastDurationMs)}</dd></div>
                 <div><dt>{t('wd.timeout')}</dt><dd>{fill(t('wd.timeout'), { n: detailRow.timeoutMinutes })}</dd></div>
                 <div><dt>{t('wd.command')}</dt><dd><code className="dmp-wd-command">{detailRow.command}</code></dd></div>
@@ -673,10 +670,11 @@ function badgeOf(row: WatchdogJobRow, t: SectionProps['t']) {
     )
   }
   if (row.lastOutcome === 'success') {
+    const signal = signalLabel(t, row)
     return (
       <span className="dmp-wd-badge is-ok">
         <CheckCircle2 size={12} aria-hidden="true" />
-        {t('wd.lastSuccess')}
+        {signal === '—' ? t('wd.lastSuccess') : `${t('wd.lastSuccess')} · ${signal}`}
       </span>
     )
   }
@@ -698,12 +696,21 @@ function pathOf(row: WatchdogJobRow): string {
 function lastRunText(t: SectionProps['t'], row: WatchdogJobRow): string {
   if (row.lastRunAt === null) return t('wd.neverRun')
   const when = formatTime(row.lastRunAt)
-  if (row.lastOutcome === 'success') return `${when} · ${t('wd.lastSuccess')}`
+  if (row.lastOutcome === 'success') {
+    const signal = signalLabel(t, row)
+    return `${when} · ${t('wd.lastSuccess')}${signal === '—' ? '' : ` · ${signal}`}`
+  }
   if (row.lastOutcome === 'timeout') return `${when} · ${t('wd.lastTimeout')}`
   if (row.lastOutcome === 'interrupted') return `${when} · ${t('wd.lastInterrupted')}`
   if (row.lastOutcome === 'failure') return `${when} · ${t('wd.lastFailure')}`
   if (row.lastOutcome === 'error') return `${when} · ${t('wd.lastError')}`
   return when
+}
+
+function signalLabel(t: SectionProps['t'], row: WatchdogJobRow): string {
+  if (row.lastSignal === 'ready') return t('wd.lastReady')
+  if (row.lastSignal === 'idle') return t('wd.lastIdle')
+  return '—'
 }
 
 function formatTime(iso: string): string {
@@ -724,17 +731,16 @@ function formatDuration(ms: number | null): string {
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
 }
 
-function workerOnLabel(t: SectionProps['t'], on: 'success' | 'failure' | 'any'): string {
-  if (on === 'success') return t('wd.workerSuccess')
-  if (on === 'failure') return t('wd.workerFailure')
-  return t('wd.workerAny')
-}
-
 function nextRunText(t: SectionProps['t'], row: WatchdogJobRow): string {
   if (!row.enabled) return t('wd.closed')
   if (row.running) return t('wd.running')
   if (row.trigger === 'file-change') return t('wd.watchWaiting')
-  if (row.trigger === 'worker-done') return t('wd.workerWaiting')
+  if (row.trigger === 'worker-done') {
+    return upstreamWaitingText(t, 'worker', row.workerDone?.after ?? '—', row.workerDone?.on)
+  }
+  if (row.trigger === 'job-done') {
+    return upstreamWaitingText(t, 'job', row.jobDone?.after ?? '—', row.jobDone?.on.join(','))
+  }
   if (row.nextRunAt === null) return '—'
   const iso = row.nextRunAt
   const clock = formatTime(iso)
@@ -745,6 +751,16 @@ function nextRunText(t: SectionProps['t'], row: WatchdogJobRow): string {
   const hours = Math.floor(minutes / 60)
   if (hours <= 36) return fill(t('wd.hoursLater'), { n: hours, clock })
   return fill(t('wd.daysLater'), { n: Math.floor(hours / 24), clock })
+}
+
+function jobTriggerText(t: SectionProps['t'], row: WatchdogJobRow): string {
+  if (row.trigger === 'worker-done') {
+    return upstreamTriggerText(t, 'worker', row.workerDone?.after ?? '—', row.workerDone?.on)
+  }
+  if (row.trigger === 'job-done') {
+    return upstreamTriggerText(t, 'job', row.jobDone?.after ?? '—', row.jobDone?.on.join(','))
+  }
+  return triggerKindLabel(t, row.trigger)
 }
 
 async function copyText(text: string, t: SectionProps['t']): Promise<void> {

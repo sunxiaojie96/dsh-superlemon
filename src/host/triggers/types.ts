@@ -6,7 +6,7 @@
  */
 
 import type { CronSchedule } from '../cron.ts'
-import type { JobOutcome, RunTrigger, TriggerKind } from '../../shared/trigger.ts'
+import type { JobDoneCondition, JobOutcome, JobSignal, RunTrigger, TriggerKind } from '../../shared/trigger.ts'
 import type { WorkerOutcome } from '../../shared/worker.ts'
 
 export interface CronTrigger {
@@ -45,15 +45,15 @@ export interface WorkerDoneTrigger {
   rawAfter: string
 }
 
-/** 等某个脚本 job 的下一次完成；on 是已经展开的精确结果集合。 */
+/** 等某个脚本 job 的下一次完成；on 是已经展开的结果与业务信号条件。 */
 export interface JobDoneTrigger {
   kind: 'job-done'
   /** job 名（同工作区）。 */
   after: string
   /** 展示用原值；目前和 after 一致。 */
   rawAfter: string
-  /** 精确匹配的结果；unsuccessful/any 在解析时已展开。 */
-  on: readonly JobOutcome[]
+  /** 匹配条件；unsuccessful/any 在解析时已展开，ready/idle 保留为业务信号条件。 */
+  on: readonly JobDoneCondition[]
   /** 该工作区 watchdog 的 runtime 目录，用来读 ledger。 */
   runtimeDir: string
 }
@@ -106,6 +106,18 @@ export type SelfWakeSignal =
       outcome: WorkerOutcome
     }
 
+/** 上游 job 完成时带给下游 Worker 的信息。 */
+export interface JobDoneSignal {
+  /** 上游 job 名。 */
+  name: string
+  /** 上游运行的 runId。 */
+  runId: string
+  /** 上游运行的退出结果。 */
+  outcome: JobOutcome
+  /** 脚本声明的业务信号；没声明时为 null。 */
+  signal: JobSignal | null
+}
+
 /** 一次可执行事件；stream + version 用来跨宿主重启去重。 */
 export interface TriggerSignal {
   kind: TriggerKind
@@ -121,6 +133,8 @@ export interface TriggerSignal {
   reason?: string
   /** self-wake 的唤醒来源。 */
   selfWake?: SelfWakeSignal
+  /** job-done 的上游 job 完成信息。 */
+  job?: JobDoneSignal
 }
 
 /** 每个目标持久化的触发器状态。 */

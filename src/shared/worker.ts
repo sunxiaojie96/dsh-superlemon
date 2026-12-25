@@ -1,6 +1,6 @@
 /** Worker（AI 任务）的客户端/工具共用类型。 */
 
-import type { JobDoneCondition, JobOutcome, RunTrigger, TriggerKind } from './trigger.ts'
+import type { JobDoneCondition, RunTrigger, TriggerKind } from './trigger.ts'
 
 /** 手动运行时 `task` 的最大长度；只限制入口，不限制 runs.jsonl 里的落盘内容。 */
 export const WORKER_TASK_INPUT_LIMIT = 8000
@@ -52,6 +52,10 @@ export interface WorkerRunRecord {
   /** 运行结束（或判定中断）的时间。 */
   ts: string
   trigger: RunTrigger
+  /** 触发这次运行的上游名称；旧记录没有该字段。 */
+  triggerAfter?: string | undefined
+  /** 触发条件（job-done 可能是逗号串）；旧记录没有该字段。 */
+  triggerOn?: string | undefined
   outcome: WorkerOutcome
   /** 开始时间由 ts - durationMs 得到；中断时无法计算，为 null。 */
   durationMs: number | null
@@ -200,7 +204,7 @@ export interface WorkerRow {
   /** worker-done 的上游 Worker 配置；其它触发为 null。 */
   workerDone: { after: string; on: 'success' | 'failure' | 'any' } | null
   /** job-done 的上游 job 配置；其它触发为 null。 */
-  jobDone: { after: string; on: readonly JobOutcome[] } | null
+  jobDone: { after: string; on: readonly JobDoneCondition[] } | null
   /** file-change 的监听配置；其它触发为 null。 */
   fileChange: { path: string; recursive: boolean; patterns: readonly string[]; ignore: readonly string[]; settleSeconds: number } | null
   /** self-wake 的待唤醒计划；其它触发为 null。 */

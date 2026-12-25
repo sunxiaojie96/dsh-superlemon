@@ -133,3 +133,63 @@ test('job-done：ledger 坏行跳过，runId 找不到时按 deliveredAt 兜底'
   assert.deepEqual(readJobCompletions(dir, 'build').map((item) => item.runId), ['a'])
   assert.deepEqual(newJobCompletions(readJobCompletions(dir, 'build'), 'gone', '2026-12-08T12:00:30.000Z').map((item) => item.runId), ['a'])
 })
+
+test('job-done：ready / idle 业务信号按成功运行精确匹配', () => {
+  const dir = runtime()
+  const problems: string[] = []
+  const parsed = parseTrigger(
+    { trigger: 'job-done', job_done: { after: 'build', on: ['ready', 'idle'] } },
+    problems,
+    dir,
+    '.lemon',
+    new Date(),
+    { allowJobDone: true, jobRuntimeDir: dir },
+  )
+  assert.equal(problems.length, 0)
+  assert.equal(parsed.kind, 'job-done')
+  if (parsed.kind === 'job-done') assert.deepEqual(parsed.on, ['ready', 'idle'])
+
+  append(dir, { runId: 'old', ts: '2026-12-08T12:00:00.000Z', outcome: 'success', jobSignal: 'idle' })
+  const stateValue = state()
+  jobDoneDriver.prime(trigger(dir, ['ready']), stateValue, new Date())
+
+  // 成功但没有信号：不匹配 ready，也不匹配 idle，但水位推进。
+  append(dir, { runId: 'plain', ts: '2026-12-08T12:01:00.000Z', outcome: 'success', jobSignal: null })
+  const plain = jobDoneDriver.observe(trigger(dir, ['ready']), stateValue, new Date('2026-12-08T12:01:01Z'))
+  assert.equal(plain.signal, null)
+  assert.equal(stateValue.delivered, 'plain')
+
+  // idle 不匹配 ready。
+  append(dir, { runId: 'idle-run', ts: '2026-12-08T12:02:00.000Z', outcome: 'success', jobSignal: 'idle' })
+  const idle = jobDoneDriver.observe(trigger(dir, ['ready']), stateValue, new Date('2026-12-08T12:02:01Z'))
+  assert.equal(idle.signal, null)
+  assert.equal(stateValue.delivered, 'idle-run')
+
+  // ready 匹配 ready，并带出上游信号。
+  append(dir, { runId: 'ready-run', ts: '2026-12-08T12:03:00.000Z', outcome: 'success', jobSignal: 'ready' })
+  const ready = jobDoneDriver.observe(trigger(dir, ['ready']), stateValue, new Date('2026-12-08T12:03:01Z'))
+  assert.equal(ready.signal?.version, 'ready-run')
+  assert.equal(ready.signal?.detail, 'job build success ready')
+  assert.deepEqual(ready.signal?.job, { name: 'build', runId: 'ready-run', outcome: 'success', signal: 'ready' })
+
+  // success 仍匹配所有成功运行（含带信号）；idle 只匹配 idle。
+  append(dir, { runId: 'idle-2', ts: '2026-12-08T12:04:00.000Z', outcome: 'success', jobSignal: 'idle' })
+  const byIdle = jobDoneDriver.observe(trigger(dir, ['idle']), stateValue, new Date('2026-12-08T12:04:01Z'))
+  assert.equal(byIdle.signal?.version, 'idle-2')
+  assert.equal(byIdle.signal?.job?.signal, 'idle')
+  append(dir, { runId: 'ready-2', ts: '2026-12-08T12:05:00.000Z', outcome: 'success', jobSignal: 'ready' })
+  const bySuccess = jobDoneDriver.observe(trigger(dir, ['success']), stateValue, new Date('2026-12-08T12:05:01Z'))
+  assert.equal(bySuccess.signal?.version, 'ready-2')
+  assert.equal(bySuccess.signal?.job?.signal, 'ready')
+})
+
+test('job-done：失败运行即使带 ready 信号也不匹配 ready', () => {
+  const dir = runtime()
+  append(dir, { runId: 'old', ts: '2026-12-08T12:00:00.000Z', outcome: 'success' })
+  const stateValue = state()
+  jobDoneDriver.prime(trigger(dir, ['ready']), stateValue, new Date())
+  append(dir, { runId: 'bad', ts: '2026-12-08T12:01:00.000Z', outcome: 'failure', jobSignal: 'ready' })
+  const observed = jobDoneDriver.observe(trigger(dir, ['ready']), stateValue, new Date('2026-12-08T12:01:01Z'))
+  assert.equal(observed.signal, null)
+  assert.equal(stateValue.delivered, 'bad')
+})

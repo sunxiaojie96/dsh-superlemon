@@ -42,7 +42,7 @@ import { cronMinuteStarted, minuteKey } from '../../triggers/cron.ts'
 import { emptyTriggerState, triggerDriver, triggerSignature } from '../../triggers/registry.ts'
 import { normalizeJobDoneOn } from '../../triggers/parse.ts'
 import type { TriggerSignal } from '../../triggers/types.ts'
-import type { JobOutcome } from '../../../shared/trigger.ts'
+import type { JobDoneCondition } from '../../../shared/trigger.ts'
 import type {
   WatchdogCheckReport,
   WatchdogCreateInput,
@@ -135,6 +135,8 @@ interface RunningJob {
   startedAt: Date
   pid: number | null
   log: string
+  /** 本次运行专属的业务信号文件；收尾时清理，避免日志目录堆积。 */
+  signalFile: string
   /** 进程是否真的起来了；engine 用它决定事件是否消费。 */
   started: boolean
   /** 用户手动停止或工作区停用：进程收尾后落 interrupted。 */
@@ -281,6 +283,7 @@ export class WatchdogScheduler {
           nextRunAt: nextRunAt === null ? null : nextRunAt.toISOString(),
           lastRunAt: record?.lastRunAt ?? null,
           lastOutcome: record?.lastOutcome ?? null,
+          lastSignal: record?.lastSignal ?? null,
           lastNote: record?.lastNote ?? null,
           lastLog: record?.lastLog ?? null,
           lastDurationMs: record?.lastDurationMs ?? null,
@@ -489,7 +492,7 @@ export class WatchdogScheduler {
       settleSeconds: number
     } | null = null
     let workerDone: { after: string; on: 'success' | 'failure' | 'any' } | null = null
-    let jobDone: { after: string; on: readonly JobOutcome[] } | null = null
+    let jobDone: { after: string; on: readonly JobDoneCondition[] } | null = null
     if (trigger === 'cron') {
       schedule = (input.schedule ?? '').trim()
       if (schedule === '') throw new Error('trigger 是 cron 时 schedule 必填')
@@ -820,6 +823,8 @@ export class WatchdogScheduler {
     const record = state.jobs[job.name] ?? emptyJobState()
     const runId = `${sanitizeName(job.name)}-${compactStamp(now)}-${randomUUID().slice(0, 8)}`
     const log = logFile(entry.runtimeDir, job.name, dateKey(now))
+    // 每次运行一个独立文件，避免上一次的信号被下一次运行误读。
+    const signalFile = `${log}.${runId}.signal`
     record.lastRunAt = now.toISOString()
     record.lastRunId = runId
     record.lastTrigger = trigger
@@ -838,6 +843,7 @@ export class WatchdogScheduler {
       startedAt: now,
       pid: null,
       log,
+      signalFile,
       started: false,
     }
     this.running.set(runningKey(entry.workspace, job.name), running)
@@ -857,6 +863,7 @@ export class WatchdogScheduler {
       LEMON_WATCHDOG_TRIGGER_PATH: signal?.path ?? '',
       LEMON_WATCHDOG_WORKSPACE: entry.workspace,
       LEMON_WATCHDOG_LOG: log,
+      LEMON_WATCHDOG_SIGNAL_FILE: signalFile,
     }
     let execution: ScriptExecution
     try {
@@ -865,6 +872,7 @@ export class WatchdogScheduler {
         cwd: entry.workspace,
         env,
         logFile: log,
+        signalFile,
         timeoutMs: Math.max(1_000, Math.round(job.timeoutMinutes * 60_000)),
       })
     } catch (error) {
@@ -911,6 +919,9 @@ export class WatchdogScheduler {
     const state = this.stateOf(running.workspace)
     const record = state.jobs[running.job.name] ?? emptyJobState()
     record.lastOutcome = result.outcome
+    // 只有成功运行才携带业务信号；失败、超时、中断一律视为未声明。
+    const jobSignal = result.outcome === 'success' ? result.jobSignal ?? null : null
+    record.lastSignal = jobSignal
     record.lastNote = result.note
     record.lastDurationMs = result.durationMs
     record.active = null
@@ -930,9 +941,15 @@ export class WatchdogScheduler {
       durationMs: result.durationMs,
       exitCode: result.exitCode,
       signal: result.signal,
+      jobSignal,
       log: running.log,
       note: result.note,
     })
+    try {
+      rmSync(running.signalFile, { force: true })
+    } catch {
+      // 清理失败不影响运行结果落账。
+    }
   }
 
   private findJob(name: string, workspace?: string): { entry: WorkspaceEntry; job: WatchdogJob } | undefined {

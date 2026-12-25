@@ -112,10 +112,10 @@ export function workerTools(service: WorkerService): DshToolDefinition[] {
               after: { type: 'string', description: '上游 job 名（同工作区）' },
               on: {
                 oneOf: [
-                  { type: 'string', enum: ['success', 'failure', 'timeout', 'error', 'interrupted', 'unsuccessful', 'any'] },
-                  { type: 'array', items: { type: 'string', enum: ['success', 'failure', 'timeout', 'error', 'interrupted', 'unsuccessful', 'any'] } },
+                  { type: 'string', enum: ['success', 'failure', 'timeout', 'error', 'interrupted', 'ready', 'idle', 'unsuccessful', 'any'] },
+                  { type: 'array', items: { type: 'string', enum: ['success', 'failure', 'timeout', 'error', 'interrupted', 'ready', 'idle', 'unsuccessful', 'any'] } },
                 ],
-                description: '可选：精确结果或 unsuccessful/any，默认 success；可写数组',
+                description: '可选：结果（success/failure/timeout/error/interrupted）、业务信号（ready 可继续 / idle 无事可做）或 unsuccessful/any，默认 success；success 也匹配带 ready/idle 信号的成功运行；可写字符串或数组，多个条件为“或”',
               },
             },
             required: ['after'],
@@ -573,7 +573,10 @@ function conversationText(row: WorkerRow): string {
 
 function triggerText(row: WorkerRow): string {
   if (row.trigger === 'worker-done') return `等待 Worker ${row.workerDone?.after ?? '?'}（${onText(row.workerDone?.on ?? null)}）`
-  if (row.trigger === 'job-done') return `等待 job ${row.jobDone?.after ?? '?'}（${(row.jobDone?.on ?? []).join(' / ')}）`
+  if (row.trigger === 'job-done') {
+    const conditions = (row.jobDone?.on ?? []).map(jobConditionText).join(' / ')
+    return `等待 job ${row.jobDone?.after ?? '?'} 运行完成${conditions === '' ? '' : `（${conditions}）`}`
+  }
   if (row.trigger === 'file-change') return `监听 ${row.fileChange?.path ?? '?'}`
   if (row.trigger === 'self-wake') {
     const wake = row.selfWake
@@ -617,15 +620,15 @@ function parseJobDone(input: Record<string, unknown> | undefined): { after: stri
   const after = stringArg(input, 'after', true)
   const raw = input.on
   if (raw === undefined || raw === null) return { after }
-  const allowed = new Set(['success', 'failure', 'timeout', 'error', 'interrupted', 'unsuccessful', 'any'])
+  const allowed = new Set(['success', 'failure', 'timeout', 'error', 'interrupted', 'ready', 'idle', 'unsuccessful', 'any'])
   if (typeof raw === 'string') {
-    if (!allowed.has(raw)) throw new Error('job_done.on 包含不认识的结果')
+    if (!allowed.has(raw)) throw new Error('job_done.on 包含不认识的条件')
     return { after, on: raw as JobDoneCondition }
   }
   if (Array.isArray(raw)) {
     const on: JobDoneCondition[] = []
     for (const item of raw) {
-      if (typeof item !== 'string' || !allowed.has(item)) throw new Error('job_done.on 包含不认识的结果')
+      if (typeof item !== 'string' || !allowed.has(item)) throw new Error('job_done.on 包含不认识的条件')
       on.push(item as JobDoneCondition)
     }
     return { after, on }
@@ -731,6 +734,17 @@ function onText(on: 'success' | 'failure' | 'any' | null): string {
   if (on === 'failure') return '失败、超时或错误'
   if (on === 'any') return '任意结果'
   return '成功或无需处理'
+}
+
+function jobConditionText(condition: JobDoneCondition): string {
+  if (condition === 'success') return '成功'
+  if (condition === 'failure') return '失败'
+  if (condition === 'timeout') return '超时'
+  if (condition === 'error') return '错误'
+  if (condition === 'interrupted') return '中断'
+  if (condition === 'unsuccessful') return '未成功'
+  if (condition === 'any') return '任意结果'
+  return condition === 'ready' ? '可继续' : '无事可做'
 }
 
 function parseSpace(value: string | undefined): 'autonomous' | 'project' | undefined {

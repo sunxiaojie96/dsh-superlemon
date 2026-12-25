@@ -48,7 +48,7 @@ enabled: true
 | `schedule` | cron 必填 | 5 段 cron：分 时 日 月 周；没有秒 |
 | `watch` | — | 仅 file-change：`path`、`recursive`、`patterns`、`ignore`、`settle_seconds` |
 | `worker_done` | — | 仅 worker-done：`after` 上游 Worker 名，`on` 默认 `success` |
-| `job_done` | — | 仅 job-done：`after` 上游 job 名，`on` 默认 `success`，可写数组 |
+| `job_done` | — | 仅 job-done：`after` 上游 job 名，`on` 默认 `success`，可写数组；支持业务信号 `ready` / `idle` |
 | `command` | 必填 | 命令和参数；不经过 shell |
 | `timeout_minutes` | `10` | 1–1440；超时会杀掉整个进程组 |
 | `enabled` | `true` | `false` 时仍显示，但不触发 |
@@ -125,10 +125,30 @@ job_done:
 ```
 
 - 等同一工作区的上游 job 运行结束，读 watchdog 的 `ledger/jobs`（带 runId/outcome/ts）。
-- `on` 按值精确匹配：`success` / `failure` / `timeout` / `error` / `interrupted` / `unsuccessful`（四种非成功简写）/ `any`；可写数组，默认 `success`。
+- `on` 按值精确匹配：`success` / `failure` / `timeout` / `error` / `interrupted` / `ready` / `idle` / `unsuccessful`（四种非成功简写）/ `any`；可写数组，默认 `success`。
+- `ready` / `idle` 是脚本成功退出时额外抛出的业务信号：`ready` 表示有下一步可做，`idle` 表示无事可做。调度器为每次运行注入 `LEMON_WATCHDOG_SIGNAL_FILE`（本次运行专属文件路径），脚本把 `ready` 或 `idle` 写入该文件来声明；不写、写空或写其它值都视为没有信号，只按 `success` 匹配。信号只记录在成功运行上，失败/超时/中断的运行不携带信号。
 - 第一次只建基线，不补跑历史；两次探测之间多次完成取最新匹配。
 - `after` 不能指向自己，加载时直接报配置问题；注意不要写环形依赖（A 等 B、B 等 A 会永远不跑）。
 - `after` 写错不会立刻报错，任务会一直等；先确认上游 job 存在。
+
+### 业务信号
+
+job 的退出码只说明脚本有没有跑完，业务上“有没有下一步”由脚本自己声明：
+
+```bash
+if [ -z "$(ls -A inbox 2>/dev/null)" ]; then
+  echo "inbox empty"
+  printf 'idle' > "$LEMON_WATCHDOG_SIGNAL_FILE"
+  exit 0
+fi
+# 处理并产出结果
+printf 'ready' > "$LEMON_WATCHDOG_SIGNAL_FILE"
+```
+
+- 只认 `LEMON_WATCHDOG_SIGNAL_FILE` 指向的文件内容，取值为 `ready` 或 `idle`（前后空白忽略）；其它值忽略。文件由调度器为每次运行单独创建路径，脚本不需要自己拼路径，也不要把信号写到固定文件里。
+- 信号只在退出码 0 时生效，并随运行记录写入台账；`lemon_work_job_list` 和面板会显示“可继续 / 无事可做”。运行收尾后调度器会清理该信号文件。
+- 下游 Worker 或 job 用 `job_done.on: ready` 只在“成功且有下一步”时触发，用 `job_done.on: idle` 只在“成功且无事可做”时触发；`on: success` 仍然匹配所有成功运行（含带信号的）。
+- 需要同时接住失败和业务信号时写数组，例如 `on: [ready, failure]`。
 
 ## command 和运行环境
 
@@ -247,6 +267,7 @@ job_done:
 - 用 Worker 跑 `cp`/`rsync`/`npm build`：贵、慢、结果不稳定；用 job。
 - 把 `worker_done.after` 写成不存在的名字：任务会一直等，不会报错。
 - 把 `success` 当成“数据一定可用”：退出码 0 只代表命令成功。
+- 脚本成功但业务上无事可做时仍让下游按 `success` 跑：让脚本把 `idle` 写入 `LEMON_WATCHDOG_SIGNAL_FILE`，下游用 `on: ready` 等它。
 - 文件变化监听整个大目录：缩小 `path`，用 `patterns`/`ignore`，默认不递归。
 - 以为 job 能 `self-wake`：`self-wake` 只属于 Worker。
 - `job_done.after` 写成任务自己，或 A 等 B、B 等 A：自引用会被判配置问题，环形依赖则永远不触发。

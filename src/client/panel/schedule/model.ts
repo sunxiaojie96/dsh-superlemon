@@ -9,6 +9,7 @@ import { Cron } from 'croner'
 import type { TriggerKind } from '../../../shared/trigger.ts'
 import type { WatchdogJobRow, WatchdogRunRow } from '../../../shared/watchdog.ts'
 import type { WorkerRow, WorkerRunRecord, WorkerSelfWakeView } from '../../../shared/worker.ts'
+import { upstreamTriggerText } from '../trigger/labels.ts'
 
 export type Translate = (key: string) => string
 export type ScheduleKind = 'job' | 'worker'
@@ -34,6 +35,8 @@ export interface ScheduleLane {
   nextAt: number | null
   lastAt: number | null
   lastOutcome: string | null
+  /** job 成功时脚本抛出的业务信号；没有或非 job 时为 null。 */
+  lastSignal: string | null
   lastDurationMs: number | null
   lastNote: string | null
   /** 等待触发的上游；没有上游时为 null。 */
@@ -218,6 +221,7 @@ function jobLane(row: WatchdogJobRow, input: BuildLanesInput): ScheduleLane {
     nextAt,
     lastAt: timeOf(row.lastRunAt),
     lastOutcome: row.lastOutcome,
+    lastSignal: row.lastSignal ?? null,
     lastDurationMs: row.lastDurationMs,
     lastNote: row.lastNote ?? null,
     upstream: row.workerDone != null
@@ -260,6 +264,7 @@ function workerLane(row: WorkerRow, input: BuildLanesInput): ScheduleLane {
     nextAt,
     lastAt: timeOf(row.lastRunAt),
     lastOutcome: row.lastOutcome,
+    lastSignal: null,
     lastDurationMs: row.lastDurationMs,
     lastNote: row.lastNote ?? null,
     upstream: workerUpstream(row),
@@ -739,6 +744,13 @@ export function outcomeLabel(t: Translate, outcome: string): string {
   return outcome === '' ? '—' : outcome
 }
 
+/** job 成功时的业务信号；没有信号返回空串。 */
+export function jobSignalLabel(t: Translate, signal: string | null): string {
+  if (signal === 'ready') return t('sch.outcomeReady')
+  if (signal === 'idle') return t('sch.outcomeIdle')
+  return ''
+}
+
 export function formatWhen(ts: number, now: number, t: Translate): string {
   const date = new Date(ts)
   const base = new Date(now)
@@ -822,8 +834,12 @@ export function triggerText(t: Translate, lane: ScheduleLane): string {
     return lane.schedule.trim() === '' ? t('sch.manual') : `cron ${lane.schedule}`
   }
   if (lane.trigger === 'file-change') return fill(t('sch.watchPath'), { path: lane.filePath ?? '—' })
-  if (lane.trigger === 'worker-done') return fill(t('sch.afterWorker'), { name: lane.workerDoneAfter ?? '—' })
-  if (lane.trigger === 'job-done') return fill(t('sch.afterJob'), { name: lane.jobDoneAfter ?? '—' })
+  if (lane.trigger === 'worker-done') {
+    return upstreamTriggerText(t, 'worker', lane.workerDoneAfter ?? '—', lane.upstreamOn)
+  }
+  if (lane.trigger === 'job-done') {
+    return upstreamTriggerText(t, 'job', lane.jobDoneAfter ?? '—', lane.upstreamOn)
+  }
   if (lane.wake?.mode === 'delay' && lane.wake.at !== null) {
     const at = timeOf(lane.wake.at)
     return at === null ? t('sch.selfWake') : fill(t('sch.selfWakeAt'), { time: formatClock(at) })

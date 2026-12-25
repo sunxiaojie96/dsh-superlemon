@@ -17,13 +17,14 @@ import { buildLanes, formatWhen, outcomeLabel, runningMap, type ScheduleLane } f
 import {
   buildGraph,
   layoutGraph,
+  relationEdgeLabel,
   type LayoutEdge,
   type RelationEdge,
   type RelationGraph,
   type RelationIssue,
 } from './model.ts'
 import { consumePanelFocus, OPEN_TAB_EVENT, requestPanelTab, type OpenTabDetail } from '../open-tab.ts'
-import { triggerLabel } from '../trigger/labels.ts'
+import { runTriggerLabel } from '../trigger/labels.ts'
 import { InfoTip, TipRow, useHoverTip } from '../tip/InfoTip.tsx'
 
 const POLL_MS = 5000
@@ -244,7 +245,7 @@ export function RelationSection({ t, watchdog, worker, workspaceRoot, active = t
       width?: number
       height?: number
       labelOf: (edge: RelationEdge) => string
-    } = { labelOf: (edge) => triggerLabel(t, edge.kind, edge.on) }
+    } = { labelOf: (edge) => relationEdgeLabel(t, graph, edge) }
     if (box.width > 0) opts.width = box.width
     if (box.height > 0) opts.height = box.height
     return layoutGraph(graph, opts)
@@ -431,7 +432,12 @@ export function RelationSection({ t, watchdog, worker, workspaceRoot, active = t
     ? ''
     : (tipNode.lane.schedule ?? '') !== ''
       ? tipNode.lane.schedule ?? ''
-      : triggerLabel(t, tipNode.lane.trigger, null)
+      : runTriggerLabel(
+        t,
+        tipNode.lane.trigger,
+        tipNode.lane.trigger === 'job-done' ? tipNode.lane.jobDoneAfter : tipNode.lane.workerDoneAfter,
+        tipNode.lane.upstreamOn,
+      )
 
   const focusKey = hover ?? selected
   const neighbors = useMemo(() => {
@@ -486,8 +492,8 @@ export function RelationSection({ t, watchdog, worker, workspaceRoot, active = t
     item.from !== null && item.to !== null && item.to !== item.from && !item.edge.back &&
     !hasReverse(item) && (graph.edges.length <= 16 || hotEdge(item))
 
-  // 连线文字统一走 trigger 别名模块（job-done + success →「job 执行成功」）。
-  const labelText = (item: LayoutEdge): string => triggerLabel(t, item.edge.kind, item.edge.on)
+  // 连线文字与卡片、详情共用上游名称 + 条件的说法，不再各写一套。
+  const labelText = (item: LayoutEdge): string => relationEdgeLabel(t, graph, item.edge)
 
   return (
     <div className="dmp-rel">

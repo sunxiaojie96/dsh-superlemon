@@ -19,7 +19,7 @@ import { DEFAULT_MEMORY_DIR, detectLayoutAtSync } from '../memory/layout.ts'
 import { watchdogDirs } from '../watchdog/paths.ts'
 import { nextCronTime, type CronSchedule } from './cron.ts'
 import { parseTrigger } from '../triggers/parse.ts'
-import type { SelfWakeSignal, Trigger } from '../triggers/types.ts'
+import type { JobDoneSignal, SelfWakeSignal, Trigger } from '../triggers/types.ts'
 import { WORKER_MEMORY_READ_POLICY } from '../prompts.ts'
 import {
   WORKER_AVATAR_SVG_MAX_BYTES,
@@ -463,14 +463,16 @@ export function renderTask(worker: WorkerDefinition, now: Date = new Date()): st
   return text.replace(/\{\{\s*(date|time|worker|workspace)\s*\}\}/g, (_match, key: string) => replacements[`{{${key}}}`] ?? '')
 }
 
-/** self-wake 触发时追加到本次任务消息里的唤醒信息。 */
+/** 上游事件触发时追加到本次任务消息里的唤醒信息。 */
 export interface WorkerWakeNotice {
   /** 计划里的唤醒原因原文；空字符串表示未填写。 */
   reason: string
   /** 检测到唤醒的时间。 */
   at: Date
-  /** 唤醒来源：定时到点或上游 Worker 运行完成。 */
-  source: SelfWakeSignal
+  /** self-wake 的唤醒来源：定时到点或上游 Worker 运行完成。 */
+  source?: SelfWakeSignal
+  /** job-done 的上游 job 完成信息。 */
+  job?: JobDoneSignal
   /** 上游运行的 runId（仅等待上游 Worker 时可能有）。 */
   upstreamRunId?: string
 }
@@ -490,11 +492,14 @@ function renderWakeNotice(wake: WorkerWakeNotice): string {
     `- 唤醒原因：${reason === '' ? '未填写唤醒原因' : reason}`,
     `- 触发时间：${wakeTimeText(wake.at)}`,
   ]
-  if (wake.source.mode === 'delay') {
+  if (wake.job !== undefined) {
+    const signal = wake.job.signal === null ? '未声明' : wake.job.signal
+    lines.push(`- 唤醒方式：上游 job ${wake.job.name} 完成（结果 ${wake.job.outcome}，信号 ${signal}，runId ${wake.job.runId}）`)
+  } else if (wake.source?.mode === 'delay') {
     const at = Date.parse(wake.source.scheduledAt)
     const scheduledAt = Number.isFinite(at) ? wakeTimeText(new Date(at)) : wake.source.scheduledAt
     lines.push(`- 唤醒方式：定时唤醒（计划时间 ${scheduledAt}）`)
-  } else {
+  } else if (wake.source?.mode === 'worker') {
     const runId = wake.upstreamRunId === undefined || wake.upstreamRunId === ''
       ? ''
       : `，runId ${wake.upstreamRunId}`

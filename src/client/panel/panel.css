@@ -4596,6 +4596,7 @@ label.dmp-set-title {
 }
 
 .dmp-wd-card.is-disabled .dmp-wd-cron,
+.dmp-wd-card.is-disabled .dmp-wd-trigger-text,
 .dmp-wd-card.is-disabled .dmp-wd-next,
 .dmp-wd-card.is-disabled .dmp-wd-meta-icon {
   color: var(--dsw-alias-label-tertiary);
@@ -4692,6 +4693,11 @@ label.dmp-set-title {
 .dmp-wd-cron {
   color: var(--dsw-alias-state-business-primary);
   font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+
+.dmp-wd-trigger-text {
+  color: var(--dsw-alias-state-business-primary);
   font-size: 11px;
 }
 

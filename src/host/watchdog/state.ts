@@ -9,6 +9,7 @@
 import { join } from 'node:path'
 
 import type { WatchdogRunTrigger } from '../../shared/watchdog.ts'
+import { isJobSignal, type JobSignal } from '../../shared/trigger.ts'
 import { markStateBroken, readStateFile, writeStateFile } from '../state-file.ts'
 import { normalizeTriggerState } from '../triggers/state.ts'
 import type { TriggerState } from './triggers/types.ts'
@@ -30,6 +31,8 @@ export interface WatchdogJobState {
   /** 触发层状态：签名、已消费版本和事件型的 pending。 */
   trigger: TriggerState | null
   lastOutcome: 'success' | 'failure' | 'timeout' | 'error' | 'interrupted' | null
+  /** 上次成功运行时脚本声明的业务信号；旧状态没有这个字段。 */
+  lastSignal: JobSignal | null
   lastNote: string | null
   lastDurationMs: number | null
   /** 还在跑的进程；宿主重启后靠它避免同一任务被重复拉起。 */
@@ -49,6 +52,7 @@ export function emptyJobState(): WatchdogJobState {
     lastLog: null,
     trigger: null,
     lastOutcome: null,
+    lastSignal: null,
     lastNote: null,
     lastDurationMs: null,
     active: null,
@@ -103,6 +107,7 @@ function normalizeJobState(raw: Record<string, unknown>): WatchdogJobState {
     state.lastOutcome = raw.lastOutcome
   }
   if (typeof raw.lastNote === 'string') state.lastNote = raw.lastNote
+  if (isJobSignal(raw.lastSignal)) state.lastSignal = raw.lastSignal
   if (typeof raw.lastDurationMs === 'number' && Number.isFinite(raw.lastDurationMs)) {
     state.lastDurationMs = raw.lastDurationMs
   }

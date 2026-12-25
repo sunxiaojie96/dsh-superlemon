@@ -14,7 +14,7 @@ import {
   SELF_WAKE_EXPIRES_DEFAULT_SECONDS,
   SELF_WAKE_MAX_SECONDS,
   SELF_WAKE_MIN_SECONDS,
-  type JobOutcome,
+  type JobDoneCondition,
   type RunTrigger,
   type TriggerKind,
 } from '../../shared/trigger.ts'
@@ -69,6 +69,7 @@ import type { SelfWakePlan, SelfWakeWorkerPlan, Trigger, TriggerSignal, TriggerS
 import { nextCronTime, parseCron } from './cron.ts'
 import { runWorker, type WorkerConversationRun, type WorkerRunOutcome } from './runner.ts'
 import { appendRunRecord, limitRunText, readRunRecords, runsFile } from './runs.ts'
+import { triggerDetailOf, type WorkerTriggerDetail } from './trigger-detail.ts'
 import { collectProcessSteps, type TraceEvent } from './trace.ts'
 import {
   findWorker,
@@ -132,6 +133,8 @@ interface WorkerStateEntry {
     sessionId?: string
     conversationMode?: 'new' | 'reuse'
     freshOnFailure?: boolean
+    triggerAfter?: string
+    triggerOn?: string
   } | null
   daily: { date: string; count: number }
 }
@@ -992,6 +995,13 @@ export class WorkerService {
         source: signal.selfWake,
         ...(signal.upstreamRunId === undefined ? {} : { upstreamRunId: signal.upstreamRunId }),
       }
+    } else if (signal.kind === 'job-done' && signal.job !== undefined) {
+      wakeNotice = {
+        reason: `上游 job ${signal.job.name} 完成`,
+        at: signal.at,
+        job: signal.job,
+        upstreamRunId: signal.job.runId,
+      }
     }
     void this.runWorkerNow(worker, worker.trigger.kind, '', wakeNotice).catch(() => {
       // runWorkerNow 内部已经写运行记录；这里只保证不产生未处理的 rejection。
@@ -1044,12 +1054,14 @@ export class WorkerService {
         runs: 1,
       }
     }
+    const triggerDetail = triggerDetailOf(worker, trigger, wakeNotice)
     state.active = {
       runId,
       startedAt: startedAt.toISOString(),
       sessionId: conversation.sessionId,
       conversationMode: conversation.resume ? 'reuse' : 'new',
       freshOnFailure: worker.conversation.onFailure === 'fresh',
+      ...triggerDetail,
     }
     this.save()
 
@@ -1069,7 +1081,7 @@ export class WorkerService {
       this,
       wakeNotice,
     )
-      .then((outcome) => this.finishRun(worker, runId, trigger, outcome, taskInput))
+      .then((outcome) => this.finishRun(worker, runId, trigger, outcome, taskInput, triggerDetail))
       .catch((error: unknown) => {
         const outcome: WorkerRunOutcome = {
           outcome: 'error',
@@ -1085,7 +1097,7 @@ export class WorkerService {
           model: null,
           deliverables: [],
         }
-        return this.finishRun(worker, runId, trigger, outcome, taskInput)
+        return this.finishRun(worker, runId, trigger, outcome, taskInput, triggerDetail)
       })
       .finally(() => {
         this.running.delete(key)
@@ -1174,6 +1186,7 @@ export class WorkerService {
     trigger: RunTrigger,
     outcome: WorkerRunOutcome,
     input: string,
+    triggerDetail: WorkerTriggerDetail = {},
   ): WorkerRunRecord {
     const state = this.entryOf(keyOf(worker.workspace, worker.name))
     const startedAt = state.active?.startedAt ?? new Date().toISOString()
@@ -1201,6 +1214,7 @@ export class WorkerService {
       runId,
       ts: new Date().toISOString(),
       trigger,
+      ...triggerDetail,
       outcome: outcome.outcome,
       durationMs: outcome.durationMs,
       sessionId: outcome.sessionId,
@@ -1318,6 +1332,8 @@ export class WorkerService {
       runId: active.runId,
       ts: new Date().toISOString(),
       trigger: entry.lastTrigger ?? 'cron',
+      ...(active.triggerAfter === undefined ? {} : { triggerAfter: active.triggerAfter }),
+      ...(active.triggerOn === undefined ? {} : { triggerOn: active.triggerOn }),
       outcome: 'interrupted',
       durationMs: null,
       sessionId,
@@ -1507,7 +1523,7 @@ function normalizeWorkerDone(input: WorkerCreateInput): { after: string; on: 'su
   return { after, on }
 }
 
-function normalizeJobDone(input: WorkerCreateInput): { after: string; on: JobOutcome[] } {
+function normalizeJobDone(input: WorkerCreateInput): { after: string; on: JobDoneCondition[] } {
   const after = input.jobDone?.after.trim() ?? ''
   if (!isValidWorkerName(after)) throw new Error('job_done.after 必须是合法的 job 名')
   const problems: string[] = []
@@ -1541,7 +1557,7 @@ function workerTemplate(input: {
   trigger: TriggerKind
   schedule: string
   workerDone: { after: string; on: 'success' | 'failure' | 'any' } | null
-  jobDone: { after: string; on: readonly JobOutcome[] } | null
+  jobDone: { after: string; on: readonly JobDoneCondition[] } | null
   watch: { path: string; recursive: boolean; patterns: string[]; ignore: string[]; settleSeconds: number } | null
   conversation: { reuse: boolean; maxAgeHours: number | null; maxRuns: number | null; onFailure: 'reuse' | 'fresh' }
   timeout: number

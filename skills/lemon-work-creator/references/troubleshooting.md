@@ -57,7 +57,7 @@
 ## 链式没接上
 
 - `worker_done.after` 写错时，`lemon_work_worker_list` 会报“找不到上游 Worker”；`job_done.after` 不会校验，写错就是永远等，用 `lemon_work_job_list` 核对上游名字。
-- `worker-done` 的 `success` 包含上游的 `no_work`；`job-done` 的 `failure` 不包含 `timeout`，要超时也接住就写 `on: [failure, timeout]`。
+- `worker-done` 的 `success` 包含上游的 `no_work`；`job-done` 的 `failure` 不包含 `timeout`，要超时也接住就写 `on: [failure, timeout]`。上游 job 成功但下游没触发时，先看 `lemon_work_job_list` 里上次运行是否带了 `ready` / `idle` 信号，以及 `job_done.on` 是否写成了对应的信号。
 - 上游从没成功过：第一次只建基线，不补历史。先手动把上游跑成功一次。
 - 两次探测之间上游跑了多次，只处理最新的一条匹配，更早的不补；需要每一条都处理，就不要用链式触发。
 - 上游的结果不会自动传下来。下游要自己读上游的产物、日志或 `runs.jsonl`。

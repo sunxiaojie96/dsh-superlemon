@@ -169,17 +169,19 @@ job_done:
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | `after` | 必填 | 同一工作区的脚本 job 名 |
-| `on` | `success` | 一个结果或结果数组 |
+| `on` | `success` | 一个条件或条件数组 |
 
-结果：`success` / `failure` / `timeout` / `error` / `interrupted` / `any`。
+条件：`success` / `failure` / `timeout` / `error` / `interrupted` / `ready` / `idle` / `unsuccessful` / `any`。
 
 注意：这里按值精确匹配，`failure` 只匹配 failure，不含 timeout/error/interrupted；要让超时也触发，写 `on: [failure, timeout]`。（这与 worker-done 的 `on: failure` 语义相反，后者包含超时。）
+
+`ready` / `idle` 是上游 job 成功退出时写入 `LEMON_WATCHDOG_SIGNAL_FILE` 指向文件的业务信号：`ready` 表示有下一步可做，`idle` 表示无事可做。`on: success` 仍匹配所有成功运行；`on: ready` 只匹配带 `ready` 信号的成功运行，`on: idle` 只匹配带 `idle` 信号的成功运行。失败/超时/中断的运行不携带信号。
 
 行为：
 
 - 上游 job 必须存在，否则报问题。
 - 读的是 job 的台账（ledger），不是队列。
-- `success` 只表示退出码 0；数据是否可用要 Worker 自己判断。
+- `success` 只表示退出码 0；数据是否可用要 Worker 自己判断。脚本能判断“有没有下一步”时，让它抛出 `ready` / `idle` 信号，Worker 用 `on: ready` 或 `on: idle` 条件触发。
 - 适合“脚本抓数据，AI 做分析/写报告”。
 
 ### self-wake

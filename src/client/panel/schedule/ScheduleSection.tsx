@@ -27,6 +27,7 @@ import {
   formatClock,
   formatDuration,
   outcomeLabel,
+  jobSignalLabel,
   formatRange,
   formatSpan,
   formatWhen,
@@ -1424,6 +1425,7 @@ function ScheduleTip({
     : [
       formatWhen(lane.lastAt, now, t),
       outcomeLabel(t, lane.lastOutcome ?? ''),
+      jobSignalLabel(t, lane.lastSignal),
       lane.lastDurationMs === null ? '' : formatDuration(lane.lastDurationMs),
     ].filter((part) => part !== '').join(' · ')
   const upstream = lane.upstream

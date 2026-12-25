@@ -7,7 +7,7 @@
 
 import { join, resolve } from 'node:path'
 
-import type { JobOutcome, TriggerKind } from '../../shared/trigger.ts'
+import { JOB_SIGNALS, type JobDoneCondition, type JobOutcome, type TriggerKind } from '../../shared/trigger.ts'
 import { nextCronTime, parseCron, type CronSchedule } from '../cron.ts'
 import { isValidWorkerName, workersDir } from '../worker/workers.ts'
 import type { FileChangeWatch, JobDoneTrigger, Trigger, WorkerDoneOn, WorkerDoneTrigger } from './types.ts'
@@ -120,8 +120,11 @@ function readJobDone(
 const ALL_JOB_OUTCOMES: readonly JobOutcome[] = ['success', 'failure', 'timeout', 'error', 'interrupted']
 const UNSUCCESSFUL_JOB_OUTCOMES: readonly JobOutcome[] = ['failure', 'timeout', 'error', 'interrupted']
 
-/** 解析 job-done 的 on：单值或数组；unsuccessful/any 展开成精确结果。 */
-export function normalizeJobDoneOn(value: unknown, problems: string[]): JobOutcome[] {
+/**
+ * 解析 job-done 的 on：单值或数组；unsuccessful/any 展开成精确结果，
+ * ready/idle 保留为业务信号条件。多个条件之间是“或”。
+ */
+export function normalizeJobDoneOn(value: unknown, problems: string[]): JobDoneCondition[] {
   const values = value === undefined || value === null
     ? ['success']
     : typeof value === 'string'
@@ -133,7 +136,7 @@ export function normalizeJobDoneOn(value: unknown, problems: string[]): JobOutco
     problems.push('job_done.on 必须是结果字符串或数组')
     return ['success']
   }
-  const result = new Set<JobOutcome>()
+  const result = new Set<JobDoneCondition>()
   for (const item of values) {
     if (typeof item !== 'string') {
       problems.push('job_done.on 的每一项必须是字符串')
@@ -144,11 +147,15 @@ export function normalizeJobDoneOn(value: unknown, problems: string[]): JobOutco
       for (const outcome of UNSUCCESSFUL_JOB_OUTCOMES) result.add(outcome)
       continue
     }
+    if (JOB_SIGNALS.includes(item as (typeof JOB_SIGNALS)[number])) {
+      result.add(item as (typeof JOB_SIGNALS)[number])
+      continue
+    }
     if (ALL_JOB_OUTCOMES.includes(item as JobOutcome)) {
       result.add(item as JobOutcome)
       continue
     }
-    problems.push(`job_done.on 不认识的结果：${item}`)
+    problems.push(`job_done.on 不认识的条件：${item}（可用 success / failure / timeout / error / interrupted / ready / idle / unsuccessful / any）`)
   }
   return result.size === 0 ? ['success'] : [...result]
 }

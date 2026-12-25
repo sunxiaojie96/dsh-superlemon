@@ -23,7 +23,10 @@ const CONDITION_KEY: Record<string, string> = {
   success: 'trigger.on.success',
   failure: 'trigger.on.failure',
   timeout: 'trigger.on.timeout',
+  error: 'trigger.on.error',
   interrupted: 'trigger.on.interrupted',
+  ready: 'trigger.on.ready',
+  idle: 'trigger.on.idle',
   unsuccessful: 'trigger.on.unsuccessful',
   any: 'trigger.on.any',
 }
@@ -67,4 +70,57 @@ export function triggerLabel(
   const condition = triggerConditionLabel(t, on)
   if (condition === '') return head
   return t('trigger.compose').replace('{kind}', head).replace('{on}', condition)
+}
+
+export type UpstreamKind = 'job' | 'worker'
+
+/** 上游名称：「上游 Job「build」」/「上游 Worker「digest」」。 */
+export function upstreamNameLabel(t: SectionProps['t'], kind: UpstreamKind, name: string): string {
+  const key = kind === 'job' ? 'trigger.upstream.job' : 'trigger.upstream.worker'
+  return t(key).replace('{name}', name)
+}
+
+/**
+ * 上游触发方式的完整说法，例如「上游 Job「build」· 可继续或无事可做时触发」。
+ * 条件为空时只说明上游完成，不拼出残缺的「时触发」。
+ */
+export function upstreamTriggerText(
+  t: SectionProps['t'],
+  kind: UpstreamKind,
+  name: string,
+  on: string | null | undefined,
+): string {
+  const upstream = upstreamNameLabel(t, kind, name)
+  const condition = triggerConditionLabel(t, on)
+  if (condition === '') return t('trigger.upstream.triggerAny').replace('{upstream}', upstream)
+  return t('trigger.upstream.trigger').replace('{upstream}', upstream).replace('{condition}', condition)
+}
+
+/** 等待上游时的状态文案，例如「等待上游 Job「build」完成（可继续）」。 */
+export function upstreamWaitingText(
+  t: SectionProps['t'],
+  kind: UpstreamKind,
+  name: string,
+  on: string | null | undefined,
+): string {
+  const upstream = upstreamNameLabel(t, kind, name)
+  const condition = triggerConditionLabel(t, on)
+  if (condition === '') return t('trigger.upstream.waitingAny').replace('{upstream}', upstream)
+  return t('trigger.upstream.waiting').replace('{upstream}', upstream).replace('{condition}', condition)
+}
+
+/**
+ * 运行记录里的触发说明。
+ * 新记录带上了上游名称和条件；旧记录没有这两个字段，退回泛化的触发方式。
+ */
+export function runTriggerLabel(
+  t: SectionProps['t'],
+  trigger: string,
+  after: string | null | undefined,
+  on: string | null | undefined,
+): string {
+  if ((trigger === 'job-done' || trigger === 'worker-done') && after !== null && after !== undefined && after.trim() !== '') {
+    return upstreamTriggerText(t, trigger === 'job-done' ? 'job' : 'worker', after, on)
+  }
+  return triggerLabel(t, trigger, on)
 }

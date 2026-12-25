@@ -120,8 +120,10 @@ worker_done:
 trigger: job-done
 job_done:
   after: publish
-  on: [failure, timeout]
+  on: [ready, failure, timeout]
 ```
+
+上游 job 成功时可以把 `ready` 或 `idle` 写入 `LEMON_WATCHDOG_SIGNAL_FILE` 指向的文件，声明“可继续 / 无事可做”；`on: ready` 只在有下一步时触发，`on: idle` 只在无事可做时触发，`on: success` 匹配所有成功运行。
 
 ## 5. 写 Worker.md 和 task.md
 

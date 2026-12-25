@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { JobOutcome } from '../../shared/trigger.ts'
+import { isJobSignal, type JobDoneCondition, type JobOutcome, type JobSignal } from '../../shared/trigger.ts'
 import type { JobDoneTrigger, TriggerDriver, TriggerObservation, TriggerState } from './types.ts'
 
 const POLL_MS = 5_000
@@ -22,6 +22,23 @@ export interface JobCompletion {
   outcome: JobOutcome
   exitCode: number | null
   signal: string | null
+  /** 脚本声明的业务信号；只有成功运行才可能有值。 */
+  jobSignal: JobSignal | null
+}
+
+/** 判断一次完成是否满足 job-done 的 on 条件；多个条件之间是“或”。 */
+export function matchesJobDone(
+  conditions: readonly JobDoneCondition[],
+  run: Pick<JobCompletion, 'outcome' | 'jobSignal'>,
+): boolean {
+  return conditions.some((condition) => {
+    if (condition === 'any') return true
+    if (condition === 'unsuccessful') return run.outcome !== 'success'
+    if (condition === 'ready' || condition === 'idle') {
+      return run.outcome === 'success' && run.jobSignal === condition
+    }
+    return run.outcome === condition
+  })
 }
 
 export const jobDoneDriver: TriggerDriver = {
@@ -51,7 +68,7 @@ export const jobDoneDriver: TriggerDriver = {
     const fresh = newJobCompletions(runs, state.delivered, state.deliveredAt)
     if (fresh.length === 0) return { signal: null, stateChanged: false }
 
-    const match = fresh.find((run) => value.on.includes(run.outcome))
+    const match = fresh.find((run) => matchesJobDone(value.on, run))
     if (match === undefined) {
       // 看到了不匹配的完成，也要推进水位，否则后面永远卡在这一条上。
       state.delivered = fresh[0]?.runId ?? state.delivered
@@ -67,9 +84,15 @@ export const jobDoneDriver: TriggerDriver = {
         stream: `job:${value.after}`,
         version: match.runId,
         at: now,
-        detail: `job ${value.after} ${match.outcome}`,
+        detail: `job ${value.after} ${match.outcome}${match.jobSignal === null ? '' : ` ${match.jobSignal}`}`,
         path: join(value.runtimeDir, 'ledger', 'jobs'),
         upstreamRunId: match.runId,
+        job: {
+          name: value.after,
+          runId: match.runId,
+          outcome: match.outcome,
+          signal: match.jobSignal,
+        },
       },
       stateChanged: true,
     }
@@ -136,6 +159,7 @@ function normalizeCompletion(raw: unknown, job: string): JobCompletion | null {
     outcome: value.outcome as JobOutcome,
     exitCode: typeof value.exitCode === 'number' ? value.exitCode : null,
     signal: typeof value.signal === 'string' ? value.signal : null,
+    jobSignal: isJobSignal(value.jobSignal) ? value.jobSignal : null,
   }
 }
 

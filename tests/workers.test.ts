@@ -19,6 +19,7 @@ import {
   RUN_TEXT_LIMIT,
   runsFile,
 } from '../src/host/worker/runs.ts'
+import { triggerDetailOf } from '../src/host/worker/trigger-detail.ts'
 import type { WorkerDeliverable, WorkerReport, WorkerRunRecord } from '../src/shared/worker.ts'
 import { applySessionTitle, workerReportTool, workerSessionTitle, workerTaskMessage } from '../src/host/worker/runner.ts'
 import { formatWorkerDetail, formatWorkerList, formatWorkerRow, workerTools } from '../src/host/worker/tools.ts'
@@ -386,6 +387,7 @@ test('self-wake 触发运行时把唤醒信息传给 runWorkerNow，非 self-wak
     assert.ok(notice !== undefined)
     assert.equal(notice.reason, '等数据更新')
     assert.equal(notice.at.getTime(), now.getTime())
+    assert.ok(notice.source !== undefined)
     assert.equal(notice.source.mode, 'delay')
     if (notice.source.mode === 'delay') {
       assert.ok(Number.isFinite(Date.parse(notice.source.scheduledAt)))
@@ -479,6 +481,21 @@ test('lemon_work_worker_list 的输出：一行一个 Worker，带启停、触�
     const detail = formatWorkerDetail({ ...digest, running: true }, new Date(Date.now() - 5_000).toISOString())
     assert.match(detail, /单次上限：30 分钟/)
     assert.match(detail, /当前：运行中 5s/)
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
+
+test('lemon_work_worker_list 把 job-done 条件写成中文业务信号', () => {
+  const ws = workspace()
+  try {
+    const upstream = join(ws, '.lemon', 'jobs', 'build')
+    mkdirSync(upstream, { recursive: true })
+    writeFileSync(join(upstream, 'job.yml'), 'description: build\ncommand: "echo build"\nschedule: "0 * * * *"\n')
+    const service = serviceFor(ws)
+    service.create({ name: 'gated', trigger: 'job-done', jobDone: { after: 'build', on: ['ready', 'idle'] } })
+    const output = formatWorkerList(service.status(), service.list(), new Map(), service.check())
+    assert.match(output, /gated · 等待 job build 运行完成（可继续 \/ 无事可做）/)
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }
@@ -648,6 +665,54 @@ test('旧记录没有 reply 字段时读回空字符串', () => {
   }
 })
 
+test('运行记录保留触发上游和条件，旧记录或坏值不显示', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lemon-worker-runs-trigger-'))
+  try {
+    appendRunRecord(dir, {
+      ...runRecord(1),
+      trigger: 'job-done',
+      triggerAfter: ' build ',
+      triggerOn: ' ready,idle ',
+    })
+    appendFileSync(runsFile(dir), `${JSON.stringify({
+      ...runRecord(2),
+      trigger: 'worker-done',
+      triggerAfter: '',
+      triggerOn: 42,
+    })}\n`)
+
+    const result = readRunRecords(dir, 10)
+    assert.equal(result.runs[0]?.triggerAfter, undefined)
+    assert.equal(result.runs[0]?.triggerOn, undefined)
+    assert.equal(result.runs[1]?.triggerAfter, 'build')
+    assert.equal(result.runs[1]?.triggerOn, 'ready,idle')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('triggerDetailOf 固化上游名称和条件，实际信号优先于配置条件', () => {
+  const ws = workspace()
+  try {
+    const jobs = join(ws, '.lemon', 'jobs', 'build')
+    mkdirSync(jobs, { recursive: true })
+    writeFileSync(join(jobs, 'job.yml'), 'description: build\ncommand: "echo build"\nschedule: "0 * * * *"\n')
+    const service = serviceFor(ws)
+    service.create({ name: 'downstream', trigger: 'job-done', jobDone: { after: 'build', on: ['ready', 'idle'] } })
+    const worker = loadWorkspaceWorkers(ws).find((item) => item.name === 'downstream')
+    assert.ok(worker !== undefined)
+    assert.deepEqual(triggerDetailOf(worker, 'job-done'), { triggerAfter: 'build', triggerOn: 'ready,idle' })
+    assert.deepEqual(triggerDetailOf(worker, 'job-done', {
+      reason: '',
+      at: new Date('2026-12-06T00:00:00.000Z'),
+      job: { name: 'build', runId: 'run-1', outcome: 'success', signal: 'ready' },
+    }), { triggerAfter: 'build', triggerOn: 'ready' })
+    assert.deepEqual(triggerDetailOf(worker, 'manual'), {})
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
+
 test('运行记录只追加，不滚动截断', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lemon-worker-runs-append-'))
   try {
@@ -708,6 +773,52 @@ test('宿主重启后把没结束的运行补记成 interrupted', () => {
     assert.equal(record.trigger, 'cron')
     assert.equal(record.durationMs, null)
     assert.equal(record.sessionId, 'worker-digest-run-1')
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
+
+test('宿主重启补记中断时保留上游触发条件', () => {
+  const ws = workspace()
+  try {
+    const directory = join(workersDir(ws), 'digest')
+    mkdirSync(directory, { recursive: true })
+    const runtime = join(ws, '.lemon', 'runtime', 'workers')
+    mkdirSync(runtime, { recursive: true })
+    const startedAt = '2026-12-06T00:00:00.000Z'
+    writeFileSync(join(runtime, 'state.json'), JSON.stringify({
+      schema: 1,
+      workers: {
+        [`${ws}\u0000digest`]: {
+          lastRunAt: startedAt,
+          lastRunId: 'run-1',
+          lastTrigger: 'job-done',
+          lastSessionId: null,
+          lastOutcome: null,
+          lastNote: null,
+          lastDurationMs: null,
+          lastMinute: '2026-12-06T00:00',
+          active: {
+            runId: 'run-1',
+            startedAt,
+            triggerAfter: 'build',
+            triggerOn: 'ready',
+          },
+          daily: { date: '2026-12-06', count: 1 },
+        },
+      },
+    }))
+
+    const service = serviceFor(ws)
+    service.start()
+    service.stop()
+
+    const record = readRunRecords(directory, 10).runs[0]
+    assert.ok(record !== undefined)
+    assert.equal(record.outcome, 'interrupted')
+    assert.equal(record.trigger, 'job-done')
+    assert.equal(record.triggerAfter, 'build')
+    assert.equal(record.triggerOn, 'ready')
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }
@@ -1435,6 +1546,18 @@ test('lemon_work_worker_create 支持 job-done：写 job_done 块并在行上返
     assert.match(yml, /on: \["failure","timeout"\]/)
     const row = service.list().find((item) => item.name === 'after-build')
     assert.deepEqual(row?.jobDone, { after: 'build', on: ['failure', 'timeout'] })
+
+    const signaled = service.create({
+      name: 'after-ready',
+      description: '有下一步时运行',
+      trigger: 'job-done',
+      jobDone: { after: 'build', on: ['ready', 'idle'] },
+      memory: 'read',
+    })
+    const signalYml = readFileSync(join(signaled.directory, 'worker.yml'), 'utf8')
+    assert.match(signalYml, /on: \["ready","idle"\]/)
+    const signalRow = service.list().find((item) => item.name === 'after-ready')
+    assert.deepEqual(signalRow?.jobDone, { after: 'build', on: ['ready', 'idle'] })
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }

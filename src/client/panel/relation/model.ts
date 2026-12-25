@@ -6,6 +6,8 @@
  */
 
 import type { ScheduleKind, ScheduleLane } from '../schedule/model.ts'
+import { triggerLabel, upstreamTriggerText, type UpstreamKind } from '../trigger/labels.ts'
+import type { SectionProps } from '../types.ts'
 
 export type RiskLevel = 'error' | 'warning'
 
@@ -451,6 +453,28 @@ export function edgeLabel(edge: RelationEdge): string {
   return edge.on !== null && edge.on !== '' && edge.on !== 'success'
     ? `${edge.kind} · ${edge.on}`
     : edge.kind
+}
+
+/**
+ * 关系图连线的本地化说法：和卡片、详情共用「上游 X「name」· 条件时触发」。
+ * 上游节点缺失时仍用问题记录里的名字，保证断链也能看出等的是谁。
+ */
+export function relationEdgeLabel(
+  t: SectionProps['t'],
+  graph: RelationGraph,
+  edge: RelationEdge,
+): string {
+  if (edge.kind === 'self-wake') return triggerLabel(t, edge.kind, edge.on)
+  const kind: UpstreamKind = edge.kind === 'job-done' ? 'job' : 'worker'
+  const upstream = graph.nodes.find((node) => node.key === edge.from)
+  if (upstream !== undefined) return upstreamTriggerText(t, kind, upstream.lane.name, edge.on)
+  const missing = graph.issues.find(
+    (issue) => issue.code === 'missing' && issue.key === edge.to,
+  )
+  if (missing !== undefined && missing.upstreamName !== null) {
+    return upstreamTriggerText(t, kind, missing.upstreamName, edge.on)
+  }
+  return triggerLabel(t, edge.kind, edge.on)
 }
 
 export function layoutGraph(

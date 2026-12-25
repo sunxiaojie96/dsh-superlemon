@@ -4,8 +4,9 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { isJobSignal, type JobSignal } from '../../shared/trigger.ts'
 
 export type ScriptOutcome = 'success' | 'failure' | 'timeout' | 'error'
 
@@ -15,6 +16,8 @@ export interface RunScriptOptions {
   readonly env: NodeJS.ProcessEnv
   readonly logFile: string
   readonly timeoutMs: number
+  /** 脚本声明业务信号的文件；不传表示不读取信号。 */
+  readonly signalFile?: string
 }
 
 export interface ScriptResult {
@@ -23,6 +26,8 @@ export interface ScriptResult {
   readonly signal: string | null
   readonly durationMs: number
   readonly note: string | null
+  /** 成功退出时脚本声明的业务信号；没声明或非成功运行为 null。 */
+  readonly jobSignal?: JobSignal | null
 }
 
 export interface ScriptExecution {
@@ -59,6 +64,7 @@ export function runScript(options: RunScriptOptions): ScriptExecution {
       exitCode: number | null,
       signal: string | null,
       note: string | null = null,
+      jobSignal: JobSignal | null = null,
     ): void => {
       if (settled) return
       settled = true
@@ -66,14 +72,18 @@ export function runScript(options: RunScriptOptions): ScriptExecution {
         clearTimeout(timer)
         timer = null
       }
-      resolve({ outcome, exitCode, signal, durationMs: Date.now() - startedAt, note })
+      resolve({ outcome, exitCode, signal, durationMs: Date.now() - startedAt, note, jobSignal })
     }
 
     child.once('error', (error) => {
       finish('error', null, null, error.message)
     })
     child.once('close', (code, signal) => {
-      finish(code === 0 ? 'success' : 'failure', code, signal)
+      if (code === 0) {
+        finish('success', code, signal, null, readJobSignal(options.signalFile))
+      } else {
+        finish('failure', code, signal)
+      }
     })
     timer = setTimeout(() => {
       killChild(child)
@@ -82,6 +92,17 @@ export function runScript(options: RunScriptOptions): ScriptExecution {
   })
 
   return { child, promise }
+}
+
+/** 读脚本写下的业务信号；文件不存在、内容非法或读取失败都按“未声明”处理。 */
+export function readJobSignal(file: string | undefined): JobSignal | null {
+  if (file === undefined || file === '') return null
+  try {
+    const value = readFileSync(file, 'utf8').trim()
+    return isJobSignal(value) ? value : null
+  } catch {
+    return null
+  }
 }
 
 export function killChild(child: ChildProcess): void {

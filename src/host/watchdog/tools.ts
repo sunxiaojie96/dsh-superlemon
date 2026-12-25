@@ -10,7 +10,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { booleanArg, integerArg, recordOf, stringArg, stringListArg, text } from '../agent/tool-utils.ts'
 import type { DshAgentServices, DshToolDefinition } from '../agent/contracts.ts'
 import type { WatchdogTriggerKind } from '../../shared/watchdog.ts'
-import type { JobOutcome } from '../../shared/trigger.ts'
+import type { JobDoneCondition, JobSignal } from '../../shared/trigger.ts'
 import type { WatchdogControl } from './client.ts'
 import { TOOL_PROMPTS } from '../tool-prompts.ts'
 import type {
@@ -141,7 +141,7 @@ export function watchdogTools(service: WatchdogControl): DshToolDefinition[] {
               on: {
                 type: 'string',
                 description:
-                  '关心哪种结果，默认 success；可写 success / failure / timeout / error / interrupted / unsuccessful / any，多个用逗号分隔',
+                  '关心哪种条件，默认 success；可写结果 success / failure / timeout / error / interrupted、业务信号 ready（可继续）/ idle（无事可做）或 unsuccessful / any；success 也匹配带 ready/idle 信号的成功运行；多个用逗号分隔，条件之间为“或”',
               },
             },
             required: ['after'],
@@ -188,7 +188,7 @@ export function watchdogTools(service: WatchdogControl): DshToolDefinition[] {
               on: (() => {
                 const raw = stringArg(jobDoneInput, 'on')
                 if (raw === undefined) return undefined
-                return raw.split(/[,，\s]+/).filter((item) => item !== '') as JobOutcome[]
+                return raw.split(/[,，\s]+/).filter((item) => item !== '') as JobDoneCondition[]
               })(),
             }
         const result = await service.createJob({
@@ -297,7 +297,7 @@ function formatTriggerLine(row: WatchdogJobRow): string {
   if (row.trigger === 'job-done') {
     const job = row.jobDone
     if (job === null) return '  触发：job-done（上游 job 未配置）'
-    return `  触发：等待 job ${job.after} 运行完成（${job.on.map(jobOutcomeLabel).join(' / ')}）`
+    return `  触发：等待 job ${job.after} 运行完成（${job.on.map(jobConditionLabel).join(' / ')}）`
   }
   return `  触发：${row.trigger}${next}`
 }
@@ -312,7 +312,7 @@ function formatJobRow(row: WatchdogJobRow): string {
     `- ${row.name}${flags.length > 0 ? `（${flags.join('，')}）` : ''}`,
     `  工作区：${row.workspace}`,
     formatTriggerLine(row),
-    `  上次：${row.lastRunAt === null ? '从未运行' : `${stamp(row.lastRunAt)} ${row.lastOutcome ?? ''}`}${row.lastNote === null ? '' : `（${row.lastNote}）`}`,
+    `  上次：${row.lastRunAt === null ? '从未运行' : `${stamp(row.lastRunAt)} ${row.lastOutcome ?? ''}${row.lastSignal == null ? '' : `（${jobSignalLabel(row.lastSignal)}）`}`}${row.lastNote === null ? '' : `（${row.lastNote}）`}`,
     `  命令：${command === '' ? '（空）' : command}`,
   ].join('\n')
 }
@@ -340,7 +340,7 @@ function formatJobDetail(row: WatchdogJobRow): string {
   lines.push(
     row.lastRunAt === null
       ? '上次：从未运行'
-      : `上次：${stamp(row.lastRunAt)} ${row.lastOutcome ?? ''}${row.lastDurationMs === null ? '' : `，耗时 ${row.lastDurationMs}ms`}${row.lastNote === null ? '' : `（${row.lastNote}）`}`,
+      : `上次：${stamp(row.lastRunAt)} ${row.lastOutcome ?? ''}${row.lastSignal == null ? '' : `（${jobSignalLabel(row.lastSignal)}）`}${row.lastDurationMs === null ? '' : `，耗时 ${row.lastDurationMs}ms`}${row.lastNote === null ? '' : `（${row.lastNote}）`}`,
   )
   if (row.lastLog !== null) lines.push(`日志：${row.lastLog}`)
   if (row.problems.length > 0) {
@@ -398,12 +398,19 @@ function onLabel(on: 'success' | 'failure' | 'any'): string {
   return '任意结果'
 }
 
-function jobOutcomeLabel(outcome: JobOutcome): string {
-  if (outcome === 'success') return '成功'
-  if (outcome === 'failure') return '失败'
-  if (outcome === 'timeout') return '超时'
-  if (outcome === 'error') return '错误'
-  return '中断'
+function jobSignalLabel(signal: JobSignal): string {
+  return signal === 'ready' ? '可继续' : '无事可做'
+}
+
+function jobConditionLabel(condition: JobDoneCondition): string {
+  if (condition === 'success') return '成功'
+  if (condition === 'failure') return '失败'
+  if (condition === 'timeout') return '超时'
+  if (condition === 'error') return '错误'
+  if (condition === 'interrupted') return '中断'
+  if (condition === 'unsuccessful') return '未成功'
+  if (condition === 'any') return '任意结果'
+  return jobSignalLabel(condition)
 }
 
 function formatCreate(result: WatchdogCreateResult): string {

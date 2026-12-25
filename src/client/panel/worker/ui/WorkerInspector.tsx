@@ -54,11 +54,11 @@ import {
   presetLabel,
   runsPathOf,
   spaceLabel,
-  triggerLabel,
   workerTone,
   workerTriggerText,
 } from '../model/format.ts'
 import type { Translate } from '../model/format.ts'
+import { runTriggerLabel } from '../../trigger/labels.ts'
 import type { WorkerConfigDraft, WorkerView } from '../model/types.ts'
 import { RunHistory } from './RunHistory.tsx'
 import { WorkerActionLine } from './WorkerActionLine.tsx'
@@ -583,7 +583,7 @@ export function WorkerInspector({
                               </span>
                               <span className="dmp-wk-run-time">{formatClock(run.ts)}</span>
                               <span className="dmp-wk-run-trigger">
-                                {triggerLabel(t, run.trigger)}
+                                {runTriggerLabel(t, run.trigger, run.triggerAfter, run.triggerOn)}
                               </span>
                             </div>
                             {summary === '' ? null : (

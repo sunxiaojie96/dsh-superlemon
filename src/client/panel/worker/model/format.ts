@@ -10,6 +10,7 @@ import type {
 } from '../../../../shared/worker.ts'
 import type { RunTrigger } from '../../../../shared/trigger.ts'
 import type { WorkerFilter, WorkerModelRef } from './types.ts'
+import { upstreamTriggerText, upstreamWaitingText } from '../../trigger/labels.ts'
 
 export type Translate = (key: string) => string
 
@@ -228,8 +229,12 @@ export function presetLabel(
 }
 
 export function workerTriggerText(t: Translate, worker: WorkerRow): string {
-  if (worker.trigger === 'worker-done') return `${t('wk.triggerWorkerDone')} · ${worker.workerDone?.after ?? '?'}`
-  if (worker.trigger === 'job-done') return `${t('wk.triggerJobDone')} · ${worker.jobDone?.after ?? '?'}`
+  if (worker.trigger === 'worker-done') {
+    return upstreamTriggerText(t, 'worker', worker.workerDone?.after ?? '?', worker.workerDone?.on)
+  }
+  if (worker.trigger === 'job-done') {
+    return upstreamTriggerText(t, 'job', worker.jobDone?.after ?? '?', worker.jobDone?.on.join(','))
+  }
   if (worker.trigger === 'file-change') return `${t('wk.triggerFileChange')} · ${worker.fileChange?.path ?? '?'}`
   if (worker.trigger === 'self-wake') {
     const wake = worker.selfWake
@@ -322,8 +327,12 @@ export function formatTokens(usage: WorkerUsage | null): string {
 export function nextRunText(t: Translate, worker: WorkerRow): string {
   if (!worker.enabled) return t('wk.closed')
   if (worker.running) return t('wk.running')
-  if (worker.trigger === 'worker-done') return t('wk.waitingWorker')
-  if (worker.trigger === 'job-done') return t('wk.waitingJob')
+  if (worker.trigger === 'worker-done') {
+    return upstreamWaitingText(t, 'worker', worker.workerDone?.after ?? '?', worker.workerDone?.on)
+  }
+  if (worker.trigger === 'job-done') {
+    return upstreamWaitingText(t, 'job', worker.jobDone?.after ?? '?', worker.jobDone?.on.join(','))
+  }
   if (worker.trigger === 'file-change') return t('wk.waitingFile')
   if (worker.trigger === 'self-wake') {
     const wake = worker.selfWake
