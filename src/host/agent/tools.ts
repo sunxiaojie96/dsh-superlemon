@@ -174,13 +174,27 @@ function listRowLine(row: ListRow): string {
   return `- [${row.id}] ${row.title}（${parts.join('；')}${tail}）`
 }
 
-function truncate(value: string): string {
-  if (value.length <= SECTION_MAX) return value
-  return `${value.slice(0, SECTION_MAX)}\n…（已截断）`
+// 小节超过 SECTION_MAX 时不整节截掉，而是分页：返回 undefined 表示这次没有要显示的内容。
+// offset 为 0 时完整显示短小节、截断长小节并提示下一次的 offset；
+// offset 大于 0 时只显示长小节的后续部分，短小节第一次已完整显示过，不再重复。
+function paginateSection(body: string, offset: number): string | undefined {
+  if (offset === 0) {
+    if (body.length <= SECTION_MAX) return body
+    const end = Math.min(body.length, SECTION_MAX)
+    return `${body.slice(0, end)}\n…（本节共 ${body.length} 字，已显示第 1–${end} 字，传 offset=${end} 继续读）`
+  }
+  if (body.length <= SECTION_MAX) return undefined
+  if (offset >= body.length) return `…（本节共 ${body.length} 字，没有更多内容）`
+  const end = Math.min(body.length, offset + SECTION_MAX)
+  const tail =
+    end < body.length
+      ? `\n…（本节共 ${body.length} 字，已显示第 ${offset + 1}–${end} 字，传 offset=${end} 继续读）`
+      : ''
+  return `…（本节共 ${body.length} 字，前 ${offset} 字已略，从第 ${offset + 1} 字开始）\n${body.slice(offset, end)}${tail}`
 }
 
 function sectionsOf(map: Record<string, string>): DetailSection[] {
-  return Object.entries(map).map(([name, body]) => ({ name, text: truncate(body) }))
+  return Object.entries(map).map(([name, body]) => ({ name, text: body }))
 }
 
 function searchHitText(hits: readonly SearchHit[], scope: MemoryModuleId | undefined): string {
@@ -233,6 +247,7 @@ async function search(args: Record<string, unknown>, exec: DshToolRunContext): P
 async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
   const root = await memoryRoot(exec)
   const id = stringArg(args, 'id', true)
+  const offset = integerArg(args, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
 
   let detail: DetailResult
   if (/^K\d+$/.test(id)) {
@@ -331,9 +346,15 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
     ...(detail.sources.length === 0 ? [] : [`sources: ${detail.sources.join('、')}`]),
   ].join('\n')
 
-  const body = detail.sections
-    .map((section) => `## ${section.name}\n\n${section.text}`)
-    .join('\n\n')
+  const pages = detail.sections
+    .map((section) => ({ name: section.name, text: paginateSection(section.text, offset) }))
+    .filter((section): section is DetailSection => section.text !== undefined)
+  const body =
+    pages.length === 0
+      ? offset > 0
+        ? `…（offset=${offset} 之后没有更多内容）`
+        : ''
+      : pages.map((section) => `## ${section.name}\n\n${section.text}`).join('\n\n')
 
   return `[${detail.id}] ${detail.title}\n${meta}\n\n${body}`
 }
@@ -648,6 +669,11 @@ const getParameters = {
   type: 'object',
   properties: {
     id: { type: 'string', description: '条目编号，例如 K1（知识）、E1（经验）、U1（用户认知）、OL-0001（事件流）、YYYY-MM-DD（日记录）。' },
+    offset: {
+      type: 'integer',
+      minimum: 0,
+      description: '从被截断小节正文的第几个字继续读，默认 0。读取被截断时，正文末尾会给出下一次该传的 offset；已完整显示过的小节不会重复显示。',
+    },
   },
   required: ['id'],
   additionalProperties: false,

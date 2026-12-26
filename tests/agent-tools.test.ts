@@ -218,6 +218,59 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
   }
 })
 
+test('长小节分段续读：首次给出总字数和 offset，续读补全剩余内容', async () => {
+  const project = await tempProject()
+  const exec = context(project)
+  try {
+    const longText = `${'甲'.repeat(4100)}中段标记${'乙'.repeat(1400)}`
+    const total = longText.length
+    const created = String(
+      await tool('lemon_memory_create').execute(
+        {
+          module: 'knowledge',
+          title: '长小节测试',
+          tags: ['测试', '长文'],
+          sources: ['records/202601/2026-01-02.md'],
+          sections: [
+            { name: '概览', text: '短概览。' },
+            { name: '机制和事实', text: longText },
+            { name: '适用条件', text: '测试环境。' },
+            { name: '局限性', text: '仅测试。' },
+            { name: '依据来源', text: '- records/202601/2026-01-02.md' },
+          ],
+        },
+        exec,
+      ),
+    )
+    assert.match(created, /\[K1\]/)
+
+    const first = String(await tool('lemon_memory_get').execute({ id: 'K1' }, exec))
+    assert.match(first, /## 概览\n\n短概览。/)
+    assert.ok(first.includes(longText.slice(0, 4000)), '首次应显示长小节前 4000 字')
+    assert.ok(!first.includes('中段标记'), '首次不应显示 4000 字之后的内容')
+    assert.match(first, new RegExp(`本节共 ${total} 字，已显示第 1–4000 字，传 offset=4000 继续读`))
+
+    // 续读只补长小节的后续部分，不再重复第一次已完整显示的短小节。
+    const second = String(await tool('lemon_memory_get').execute({ id: 'K1', offset: 4000 }, exec))
+    assert.match(second, /^\[K1\]/)
+    assert.match(second, /前 4000 字已略，从第 4001 字开始/)
+    assert.ok(second.includes(longText.slice(4000)), '续读应包含 4000 字之后的全部内容')
+    assert.ok(second.endsWith(longText.slice(4000)), '续读到最后应是剩余正文')
+    assert.ok(!second.includes('## 概览'), '续读不应重复已完整显示的短小节')
+    assert.doesNotMatch(second, /继续读/)
+
+    // offset 越界时明确告知没有更多内容，而不是悄悄返回空。
+    const past = String(await tool('lemon_memory_get').execute({ id: 'K1', offset: total + 100 }, exec))
+    assert.match(past, new RegExp(`本节共 ${total} 字，没有更多内容`))
+    await assert.rejects(
+      tool('lemon_memory_get').execute({ id: 'K1', offset: -1 }, exec),
+      /INVALID_ARGUMENT/,
+    )
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
+
 test('agent 工具跨模块搜索、正文匹配与 records 日期前缀', async () => {
   const project = await tempProject()
   const exec = context(project)

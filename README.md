@@ -183,7 +183,7 @@ dsh plugin --profile web add dsh-superlemon
 | 工具 | 类型 | 用途 |
 | --- | --- | --- |
 | `lemon_memory_search` | 读 | 按模块搜索，返回 id、标题、摘要、状态和 version |
-| `lemon_memory_get` | 读 | 按 id 读取完整正文和当前 version |
+| `lemon_memory_get` | 读 | 按 id 读取正文和当前 version；单个小节超过 4000 字时分段续读 |
 | `lemon_memory_list` | 读 | 按模块列出全部条目摘要，支持分页和记录日期筛选，用于完整遍历 |
 | `lemon_memory_record` | 写 | 向当天的日记录追加条目 |
 | `lemon_memory_create` | 写 | 创建知识、经验或用户认知条目 |
