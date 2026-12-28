@@ -8,12 +8,27 @@ import {
   type RegisteredWorkspaceSnapshot,
 } from './workspace-activation.ts'
 import { isWorkerSpacePath } from './workspaces.ts'
-
-interface WorkspaceRegistryFace {
-  list(): readonly RegisteredWorkspaceSnapshot[]
-}
+import {
+  workspaceDirectoryOf,
+  type WorkspaceRegistryLike,
+} from './workspace-directory.ts'
 
 export const WORKSPACE_RECONCILE_INTERVAL_MS = 5_000
+
+/** 把注册表记录展开为按目录对账的快照；同一目录的别名各保留一项。 */
+export function workspaceRegistrationSnapshots(
+  registry: WorkspaceRegistryLike,
+  memoryDir: string,
+): RegisteredWorkspaceSnapshot[] {
+  const snapshots: RegisteredWorkspaceSnapshot[] = []
+  for (const record of registry.list()) {
+    const path = workspaceDirectoryOf(record, registry.environments)
+    if (path !== undefined && !isWorkerSpacePath(path, memoryDir)) {
+      snapshots.push({ id: record.id, path })
+    }
+  }
+  return snapshots
+}
 
 export function registerWorkspaceActivationReconcile(
   ctx: Context,
@@ -24,11 +39,10 @@ export function registerWorkspaceActivationReconcile(
   const tick = (): void => {
     disableMissingWorkspacesSync()
     try {
-      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryFace | undefined
+      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
       if (registry === undefined) return
-      observer.observe(
-        registry.list().filter((item) => !isWorkerSpacePath(item.path, memoryDir)),
-      )
+      // 同一目录的多个工作区别名都保留为快照：只删一个别名不会关闭共享空间。
+      observer.observe(workspaceRegistrationSnapshots(registry, memoryDir))
     } catch {
       // 工作区服务尚未就绪或正在刷新；下一轮再对账。
     }

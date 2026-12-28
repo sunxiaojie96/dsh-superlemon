@@ -1,7 +1,8 @@
 /**
  * Agent 工具：按需检索、读取、记录和写入项目记忆库。
  *
- * 工具只接受 id，不接受任意文件路径；workspace 从 agent session cwd 解析。
+ * 工具只接受 id，不接受任意文件路径；workspace 从 agent 所属会话的工作区解析，
+ * 只在旧宿主或会话没有归属时回退到 cwd。
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -21,6 +22,7 @@ import { searchMemory } from '../retrieval/service.ts'
 import type { SearchHit, SearchInput, SearchResult } from '../retrieval/types.ts'
 import type { UserDimension, UserKind } from '../../shared/user-cognition.ts'
 import { OPEN_LOOP_TOOLS } from './open-loops-tools.ts'
+import { workspaceRegistryFromContext } from '../workspace-directory.ts'
 import { appendDailyRecord } from './records.ts'
 import { TOOL_PROMPTS } from '../tool-prompts.ts'
 import type {
@@ -33,7 +35,6 @@ import {
   integerArg,
   memoryRoot,
   recordOf,
-  relativePath,
   sectionsArg,
   stringArg,
   stringListArg,
@@ -68,13 +69,17 @@ interface DetailResult {
   status: string
   tags: string[]
   sources: string[]
-  path: string
   version: string
   updated: string
   views?: number
   kind?: string
   dimension?: string
   group?: string
+  priority?: string
+  due?: string
+  dueReason?: string
+  nextReview?: string
+  reporter?: string
   sections: DetailSection[]
 }
 
@@ -113,8 +118,9 @@ function optionalModuleArg(args: Record<string, unknown>): MemoryModuleId | unde
   return value as MemoryModuleId
 }
 
-function listModuleArg(args: Record<string, unknown>): ListModule {
-  const value = stringArg(args, 'module', true)
+function listModuleArg(args: Record<string, unknown>): ListModule | undefined {
+  const value = stringArg(args, 'module')
+  if (value === undefined) return undefined
   if (!(LIST_MODULES as readonly string[]).includes(value)) {
     throw new Error(`INVALID_ARGUMENT: module 只能是 ${LIST_MODULES.join('/')}`)
   }
@@ -152,7 +158,7 @@ function oneLine(value: string | undefined, limit = 180): string {
   return line.length > limit ? `${line.slice(0, limit)}…` : line
 }
 
-function listRowLine(row: ListRow): string {
+function listRowLine(row: ListRow, withModule = false): string {
   const parts: string[] = []
   if (row.module === 'records') {
     if (row.date !== undefined) parts.push(`date: ${row.date}`)
@@ -171,7 +177,8 @@ function listRowLine(row: ListRow): string {
   }
   const preview = oneLine(row.preview)
   const tail = preview === '' ? '' : `；预览：${preview}`
-  return `- [${row.id}] ${row.title}（${parts.join('；')}${tail}）`
+  const id = withModule ? `[${row.module}][${row.id}]` : `[${row.id}]`
+  return `- ${id} ${row.title}（${parts.join('；')}${tail}）`
 }
 
 // 小节超过 SECTION_MAX 时不整节截掉，而是分页：返回 undefined 表示这次没有要显示的内容。
@@ -260,7 +267,6 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       status: view.status,
       tags: view.tags,
       sources: view.sources,
-      path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
       views,
@@ -276,7 +282,6 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       status: view.status,
       tags: view.tags,
       sources: view.sources,
-      path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
       views,
@@ -293,7 +298,6 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       sources: Array.isArray(view.meta.sources)
         ? view.meta.sources.filter((item): item is string => typeof item === 'string')
         : [],
-      path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
       kind: view.kind,
@@ -309,10 +313,14 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       status: view.group,
       tags: view.tags,
       sources: [],
-      path: relativePath(root, view.path),
       version: view.version,
       updated: view.updateTime,
       group: view.group,
+      ...(view.priority === undefined ? {} : { priority: view.priority }),
+      ...(view.due === undefined ? {} : { due: view.due }),
+      ...(view.dueReason === undefined ? {} : { dueReason: view.dueReason }),
+      ...(view.nextReview === undefined ? {} : { nextReview: view.nextReview }),
+      ...(view.reporter === undefined ? {} : { reporter: view.reporter }),
       sections: sectionsOf(view.sections),
     }
   } else if (/^\d{4}-\d{2}-\d{2}$/.test(id)) {
@@ -324,7 +332,6 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
       status: view.date,
       tags: view.tags,
       sources: [],
-      path: relativePath(root, view.path),
       version: view.version,
       updated: view.date,
       sections: sectionsOf(view.sections),
@@ -338,10 +345,14 @@ async function getDetail(args: Record<string, unknown>, exec: DshToolRunContext)
     `status: ${detail.status}`,
     ...(detail.kind === undefined ? [] : [`kind: ${detail.kind}`]),
     ...(detail.dimension === undefined ? [] : [`dimension: ${detail.dimension}`]),
+    ...(detail.priority === undefined ? [] : [`priority: ${detail.priority}`]),
+    ...(detail.due === undefined ? [] : [`due: ${detail.due}`]),
+    ...(detail.dueReason === undefined ? [] : [`dueReason: ${detail.dueReason}`]),
+    ...(detail.nextReview === undefined ? [] : [`nextReview: ${detail.nextReview}`]),
+    ...(detail.reporter === undefined ? [] : [`reporter: ${detail.reporter}`]),
     `updated: ${detail.updated}`,
     `version: ${detail.version}`,
     ...(detail.views === undefined ? [] : [`views: ${detail.views}`]),
-    `path: ${detail.path}`,
     ...(detail.tags.length === 0 ? [] : [`tags: ${detail.tags.join('、')}`]),
     ...(detail.sources.length === 0 ? [] : [`sources: ${detail.sources.join('、')}`]),
   ].join('\n')
@@ -363,15 +374,22 @@ async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext
   const root = await memoryRoot(exec)
   const module = listModuleArg(args)
   const rawStatus = stringArg(args, 'status')
-  const status = listStatusArg(module, rawStatus)
   const offset = integerArg(args, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
   const limit = integerArg(args, 'limit', LIST_LIMIT_DEFAULT, 1, LIST_LIMIT_MAX)
   const fromRaw = stringArg(args, 'from')
   const toRaw = stringArg(args, 'to')
 
-  if (module !== 'records' && (fromRaw !== undefined || toRaw !== undefined)) {
-    throw new Error('INVALID_ARGUMENT: from/to 只适用于 records')
+  if (module === undefined) {
+    if (rawStatus !== undefined) {
+      throw new Error('INVALID_ARGUMENT: status 必须与 module 一起使用；不传 module 时列出全部模块的默认视图')
+    }
+    if (fromRaw !== undefined || toRaw !== undefined) {
+      throw new Error('INVALID_ARGUMENT: from/to 只适用于 records（必须与 module: records 一起使用）')
+    }
+  } else if (module !== 'records' && (fromRaw !== undefined || toRaw !== undefined)) {
+    throw new Error('INVALID_ARGUMENT: from/to 只适用于 records（必须与 module: records 一起使用）')
   }
+  const status = module === undefined ? undefined : listStatusArg(module, rawStatus)
   const from = fromRaw === undefined ? undefined : listDateArg(fromRaw, 'from')
   const to = toRaw === undefined ? undefined : listDateArg(toRaw, 'to')
   if (from !== undefined && to !== undefined && from > to) {
@@ -380,97 +398,102 @@ async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext
 
   let rows: ListRow[] = []
   let unreadable = 0
-  if (module === 'knowledge') {
-    const result = await new KnowledgeStore(root).listResult({
-      status: (status ?? 'items') as 'items' | 'expired' | 'all',
-      sort: 'id',
-      reverse: false,
-    })
-    rows = result.items.map((item) => ({
-      module,
-      id: item.id,
-      title: item.title,
-      status: item.status,
-      tags: item.tags,
-      updated: item.updateTime,
-      views: item.views,
-      version: item.version,
-      preview: item.preview,
-    }))
-    unreadable = result.diagnostics.length
-  } else if (module === 'experience') {
-    const result = await new ExperienceStore(root).listResult({
-      status: (status ?? 'active') as 'active' | 'expired' | 'all',
-      sort: 'id',
-      reverse: false,
-    })
-    rows = result.items.map((item) => ({
-      module,
-      id: item.id,
-      title: item.title,
-      status: item.status,
-      tags: item.tags,
-      updated: item.updateTime,
-      views: item.views,
-      version: item.version,
-      preview: item.preview,
-    }))
-    unreadable = result.diagnostics.length
-  } else if (module === 'user') {
-    const result = await new UserStore(root).list()
-    rows = result.items
-      .filter((item) =>
-        status === undefined
-          ? item.status !== 'expired'
-          : status === 'all'
-            ? true
-            : item.status === status,
-      )
-      .map((item) => ({
-        module,
+  const modules: readonly ListModule[] = module === undefined ? LIST_MODULES : [module]
+  for (const current of modules) {
+    if (current === 'knowledge') {
+      const result = await new KnowledgeStore(root).listResult({
+        status: (status ?? 'items') as 'items' | 'expired' | 'all',
+        sort: 'id',
+        reverse: false,
+      })
+      rows.push(...result.items.map((item) => ({
+        module: current,
         id: item.id,
         title: item.title,
         status: item.status,
         tags: item.tags,
         updated: item.updateTime,
+        views: item.views,
         version: item.version,
         preview: item.preview,
-        kind: item.kind,
-        dimension: item.dimension,
-        sourceCount: item.sourceCount,
-        sourceDays: item.sourceDays,
-      }))
-    unreadable = result.diagnostics.length
-  } else {
-    const records = await new RecordsStore(root).list()
-    rows = records
-      .filter(
-        (item) =>
-          (from === undefined || item.date >= from) &&
-          (to === undefined || item.date <= to),
-      )
-      .map((item) => ({
-        module,
-        id: item.date,
+      })))
+      unreadable += result.diagnostics.length
+    } else if (current === 'experience') {
+      const result = await new ExperienceStore(root).listResult({
+        status: (status ?? 'active') as 'active' | 'expired' | 'all',
+        sort: 'id',
+        reverse: false,
+      })
+      rows.push(...result.items.map((item) => ({
+        module: current,
+        id: item.id,
         title: item.title,
+        status: item.status,
         tags: item.tags,
-        updated: item.date,
+        updated: item.updateTime,
+        views: item.views,
         version: item.version,
-        preview: item.summary,
-        date: item.date,
-        entryCount: item.entryCount,
-      }))
+        preview: item.preview,
+      })))
+      unreadable += result.diagnostics.length
+    } else if (current === 'user') {
+      const result = await new UserStore(root).list()
+      rows.push(...result.items
+        .filter((item) =>
+          status === undefined
+            ? item.status !== 'expired'
+            : status === 'all'
+              ? true
+              : item.status === status,
+        )
+        .map((item) => ({
+          module: current,
+          id: item.id,
+          title: item.title,
+          status: item.status,
+          tags: item.tags,
+          updated: item.updateTime,
+          version: item.version,
+          preview: item.preview,
+          kind: item.kind,
+          dimension: item.dimension,
+          sourceCount: item.sourceCount,
+          sourceDays: item.sourceDays,
+        })))
+      unreadable += result.diagnostics.length
+    } else {
+      const records = await new RecordsStore(root).list()
+      rows.push(...records
+        .filter(
+          (item) =>
+            (from === undefined || item.date >= from) &&
+            (to === undefined || item.date <= to),
+        )
+        .map((item) => ({
+          module: current,
+          id: item.date,
+          title: item.title,
+          tags: item.tags,
+          updated: item.date,
+          version: item.version,
+          preview: item.summary,
+          date: item.date,
+          entryCount: item.entryCount,
+        })))
+    }
   }
 
   const total = rows.length
   const page = rows.slice(offset, offset + limit)
   const hasMore = offset + page.length < total
   const nextOffset = hasMore ? offset + page.length : undefined
-  const label = module === 'records'
-    ? from !== undefined || to !== undefined
-      ? `日期 ${from ?? '最早'} 至 ${to ?? '最新'}`
-      : '全部日期'
-    : status ?? (module === 'knowledge' ? 'items' : module === 'experience' ? 'active' : '未过期')
+  const label = module === undefined
+    ? 'knowledge/experience/user/records 的未过期视图'
+    : module === 'records'
+      ? from !== undefined || to !== undefined
+        ? `日期 ${from ?? '最早'} 至 ${to ?? '最新'}`
+        : '全部日期'
+      : status ?? (module === 'knowledge' ? 'items' : module === 'experience' ? 'active' : '未过期')
   const shown = page.length === 0
     ? '本页无条目'
     : `显示第 ${offset + 1}–${offset + page.length} 条`
@@ -480,8 +503,10 @@ async function listMemory(args: Record<string, unknown>, exec: DshToolRunContext
   const warning = unreadable > 0
     ? `\n注意：另有 ${unreadable} 条读取失败，本次结果不完整。`
     : ''
-  const body = page.length === 0 ? '没有条目。' : page.map(listRowLine).join('\n')
-  return `${module}（${label}，共 ${total} 条，${shown}，${tail}）：\n${body}${warning}\n说明：只列摘要，正文请按编号读取。`
+  const withModule = module === undefined
+  const body = page.length === 0 ? '没有条目。' : page.map((row) => listRowLine(row, withModule)).join('\n')
+  const heading = module ?? '全部记忆'
+  return `${heading}（${label}，共 ${total} 条，${shown}，${tail}）：\n${body}${warning}\n说明：只列摘要，正文请按编号读取。`
 }
 
 async function createEntry(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -495,11 +520,11 @@ async function createEntry(args: Record<string, unknown>, exec: DshToolRunContex
 
   if (module === 'knowledge') {
     const view = await new KnowledgeStore(root).create({ title, tags, sources, sections })
-    return `已创建 [${view.id}] ${view.title}（items，version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已创建 [${view.id}] ${view.title}（items，version ${view.version}）。`
   }
   if (module === 'experience') {
     const view = await new ExperienceStore(root).create({ title, tags, sources, sections })
-    return `已创建 [${view.id}] ${view.title}（version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已创建 [${view.id}] ${view.title}（version ${view.version}）。`
   }
   if (module === 'user') {
     const kind = stringArg(args, 'kind', true) as UserKind
@@ -513,7 +538,7 @@ async function createEntry(args: Record<string, unknown>, exec: DshToolRunContex
       sourceDate: sourceDate ?? null,
       sections,
     })
-    return `已创建 [${view.id}] ${view.title}（${view.status}，version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已创建 [${view.id}] ${view.title}（${view.status}，version ${view.version}）。`
   }
   throw new Error('INVALID_ARGUMENT: 第一版 create 只支持 knowledge/experience/user')
 }
@@ -541,7 +566,7 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
-    return `已更新 [${view.id}] ${view.title}（items，新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已更新 [${view.id}] ${view.title}（items，新 version ${view.version}）。`
   }
   if (/^E\d+$/.test(id)) {
     const view = await new ExperienceStore(root).update(id, version, {
@@ -551,7 +576,7 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
-    return `已更新 [${view.id}] ${view.title}（新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已更新 [${view.id}] ${view.title}（新 version ${view.version}）。`
   }
   if (/^U\d+$/.test(id)) {
     const view = await new UserStore(root).update({
@@ -564,7 +589,7 @@ async function updateEntry(args: Record<string, unknown>, exec: DshToolRunContex
       ...(sections === undefined ? {} : { sections }),
       changeNote,
     })
-    return `已更新 [${view.id}] ${view.title}（${view.status}，新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已更新 [${view.id}] ${view.title}（${view.status}，新 version ${view.version}）。`
   }
   throw new Error('INVALID_ARGUMENT: 第一版 update 只支持 K/E/U 条目')
 }
@@ -579,15 +604,15 @@ async function removeMemoryEntry(
 
   if (/^K\d+$/.test(id)) {
     const result = await new KnowledgeStore(root).remove(id, version)
-    return `已删除 [${result.id}]。\npath: ${relativePath(root, result.path)}`
+    return `已删除 [${result.id}]。`
   }
   if (/^E\d+$/.test(id)) {
     const result = await new ExperienceStore(root).remove(id, version)
-    return `已删除 [${result.id}]。\npath: ${relativePath(root, result.path)}`
+    return `已删除 [${result.id}]。`
   }
   if (/^U\d+$/.test(id)) {
     const result = await new UserStore(root).remove(id, version)
-    return `已删除 [${result.id}]。\npath: ${relativePath(root, result.path)}`
+    return `已删除 [${result.id}]。`
   }
   throw new Error('INVALID_ARGUMENT: remove 只支持 K/E/U 条目')
 }
@@ -607,18 +632,18 @@ async function expireMemoryEntry(
       throw new Error('INVALID_ARGUMENT: 只有 experience 支持 supersededBy')
     }
     const view = await new KnowledgeStore(root).expire(id, version, reason)
-    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。`
   }
   if (/^E\d+$/.test(id)) {
     const view = await new ExperienceStore(root).expire(id, version, reason, supersededBy)
-    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。`
   }
   if (/^U\d+$/.test(id)) {
     if (supersededBy !== undefined) {
       throw new Error('INVALID_ARGUMENT: 只有 experience 支持 supersededBy')
     }
     const view = await new UserStore(root).expire({ id, version, reason })
-    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。\npath: ${relativePath(root, view.path)}`
+    return `已废弃 [${view.id}] ${view.title}（expired，新 version ${view.version}）。`
   }
   throw new Error('INVALID_ARGUMENT: expire 只支持 K/E/U 条目')
 }
@@ -638,7 +663,7 @@ async function recordEntry(args: Record<string, unknown>, exec: DshToolRunContex
 
   const when = result.entryAt === undefined ? actualDate : `${actualDate} ${result.entryAt}`
   return result.changed
-    ? `已记录到 ${when}：${title}。\npath: ${relativePath(root, result.path)}`
+    ? `已记录到 ${when}：${title}。`
     : `这条内容已存在，未重复记录：${when} ${title}。`
 }
 
@@ -685,11 +710,11 @@ const listParameters = {
     module: {
       type: 'string',
       enum: [...LIST_MODULES],
-      description: '要列出的模块：knowledge=知识，experience=经验，user=用户认知，records=日记录。',
+      description: '可选：要列出的模块，knowledge=知识，experience=经验，user=用户认知，records=日记录。不传时按 knowledge、experience、user、records 的顺序列出全部模块的未过期条目，并在每条前标出所属模块。',
     },
     status: {
       type: 'string',
-      description: '按条目状态筛选。不传时只列未过期条目；knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，传 all 会被忽略（等同不传），其他值报错。',
+      description: '可选：按条目状态筛选，必须与 module 一起使用。不传时只列未过期条目；knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，传 all 会被忽略（等同不传），其他值报错。',
     },
     offset: {
       type: 'integer',
@@ -702,10 +727,9 @@ const listParameters = {
       maximum: LIST_LIMIT_MAX,
       description: '每页条数，默认 50，最多 100。',
     },
-    from: { type: 'string', description: '仅 records：起始日期 YYYY-MM-DD（含）。' },
-    to: { type: 'string', description: '仅 records：结束日期 YYYY-MM-DD（含）。' },
+    from: { type: 'string', description: '仅 module=records：起始日期 YYYY-MM-DD（含）。' },
+    to: { type: 'string', description: '仅 module=records：结束日期 YYYY-MM-DD（含）。' },
   },
-  required: ['module'],
   additionalProperties: false,
 } satisfies Record<string, unknown>
 
@@ -899,9 +923,13 @@ export function registerMemoryTools(
       const configured = [...MEMORY_TOOLS, ...OPEN_LOOP_TOOLS]
         .filter((tool) => allowed.has(tool.name))
         .map((tool) => ({
-        ...tool,
+          ...tool,
           execute: (args: unknown, exec: DshToolRunContext) =>
-            tool.execute(args, { ...exec, memoryDir }),
+            tool.execute(args, {
+              ...exec,
+              memoryDir,
+              workspaceRegistry: workspaceRegistryFromContext(ctx),
+            }),
         }))
       const disposers = configured.map((tool) => tools.register(tool))
       return () => {

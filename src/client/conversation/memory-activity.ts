@@ -276,7 +276,7 @@ function parseOpenLoopsFocus(seq: number, text: string): MemoryActivityRecord[] 
     if (!match) continue
     const id = match[1] ?? ''
     const rest = match[2] ?? ''
-    const title = rest.replace(/（(?:score|priority|next_review|version|due)[^（）]*）$/, '')
+    const title = rest.replace(/（(?:score|priority|nextReview|next_review|version|due)[^（）]*）$/, '')
     const record = makeRecord({ seq, id, title, action: 'view' })
     if (record !== undefined) records.push(record)
   }

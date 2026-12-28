@@ -1,4 +1,4 @@
-/** 从 agent 的 session cwd 找到当前项目的记忆库。 */
+/** 从 agent 所属工作区目录找到当前项目的记忆库。 */
 
 import { DEFAULT_MEMORY_DIR, findMemoryRoot, hasMemorySync } from '../memory/layout.ts'
 import type { DshAgent } from './contracts.ts'
@@ -9,27 +9,44 @@ import {
   workspaceRootForPath,
 } from '../workspace-activation.ts'
 import { isLemonWorker, lemonWorkerWorkspace } from '../worker/marker.ts'
+import {
+  resolveSessionWorkspace,
+  type WorkspaceRegistryLike,
+} from '../workspace-directory.ts'
 
 export { findMemoryRoot, hasMemorySync }
 
 export async function memoryRootForAgent(
   agent: DshAgent | undefined,
   memoryDir: string = DEFAULT_MEMORY_DIR,
+  registry?: WorkspaceRegistryLike,
 ): Promise<string | null> {
-  return findMemoryRoot(agent?.session.header.cwd, memoryDir)
+  const workspace = workspacePathForAgent(agent, memoryDir, registry)
+  if (workspace === null) return null
+  return findMemoryRoot(workspace, memoryDir)
 }
 
-/** Agent 所属工作区的规范化路径；Worker 用定义所在工作区，其余会话看 cwd。 */
+/**
+ * Agent 所属空间的规范化目录。
+ *
+ * Worker 以定义所属工作区覆盖自主空间；普通 Agent 先按会话归属找主目录。
+ * 旧注册表不支持会话归属、或会话确实不属于任何工作区时，才沿用 cwd 规则；
+ * 会话有归属但目录不可用时返回 null，绝不退回 cwd 猜测。
+ */
 export function workspacePathForAgent(
   agent: DshAgent | undefined,
   memoryDir: string = DEFAULT_MEMORY_DIR,
+  registry?: WorkspaceRegistryLike,
 ): string | null {
-  const cwd = agent?.session.header.cwd
-  if (cwd === undefined || cwd.trim() === '') return null
   if (isLemonWorker(agent)) {
     const workspace = lemonWorkerWorkspace(agent)
     if (workspace !== undefined) return canonicalWorkspacePath(workspace)
   }
+  const cwd = agent?.session.header.cwd
+  const resolution = resolveSessionWorkspace(registry, agent?.session.header.id)
+  if (resolution.status === 'resolved') return resolution.path
+  if (resolution.status === 'unavailable') return null
+  if (cwd === undefined || cwd.trim() === '') return null
   return workspaceRootForPath(cwd, memoryDir)
 }
 
@@ -37,8 +54,9 @@ export function workspacePathForAgent(
 export function isWorkspaceEnabledForAgent(
   agent: DshAgent | undefined,
   memoryDir: string = DEFAULT_MEMORY_DIR,
+  registry?: WorkspaceRegistryLike,
 ): boolean {
-  const workspace = workspacePathForAgent(agent, memoryDir)
+  const workspace = workspacePathForAgent(agent, memoryDir, registry)
   return workspace !== null && isWorkspaceEnabledSync(workspace, memoryDir)
 }
 
@@ -46,7 +64,8 @@ export function isWorkspaceEnabledForAgent(
 export function isMemoryActiveForAgent(
   agent: DshAgent | undefined,
   memoryDir: string = DEFAULT_MEMORY_DIR,
+  registry?: WorkspaceRegistryLike,
 ): boolean {
-  const workspace = workspacePathForAgent(agent, memoryDir)
+  const workspace = workspacePathForAgent(agent, memoryDir, registry)
   return workspace !== null && isMemoryActiveSync(workspace, memoryDir)
 }

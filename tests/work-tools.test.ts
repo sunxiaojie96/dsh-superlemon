@@ -96,7 +96,7 @@ test('lemon_work_job_list 默认同时返回调度状态、运行中任务和任
 test('没有任务时 lemon_work_job_list 仍返回调度状态', async () => {
   const service = {
     list: async () => [],
-    status: async () => ({ ...status, running: [] }),
+    status: async () => ({ ...status, workspaces: [], running: [] }),
   } as unknown as WatchdogControl
   const listTool = watchdogTools(service).find((tool) => tool.name === 'lemon_work_job_list')
   assert.ok(listTool !== undefined)
@@ -105,6 +105,9 @@ test('没有任务时 lemon_work_job_list 仍返回调度状态', async () => {
   assert.match(output, /调度器：已启用，已启动/)
   assert.match(output, /任务：0 个/)
   assert.match(output, /还没有配置任何脚本任务/)
+  assert.match(output, /工作区：还没有可调度的 DSH 工作区/)
+  assert.match(output, /需要先在 DSH 中登记，并在 Super Lemon 中启用且目录存在/)
+  assert.match(output, /仅从某个目录启动会话或该目录里已有记忆，不会自动把它登记为调度工作区/)
 })
 
 test('lemon_work_job_list 的 workspace 只筛选已启用工作区，未知或停用工作区明确报错', async () => {

@@ -35,6 +35,15 @@ export interface LemonMemoryWorkspace {
   root: string
 }
 
+/** 面板把一个会话定位到它所属的工作区；目录不可用时不能退回会话 cwd。 */
+export interface LemonSessionWorkspaceResult {
+  status: 'resolved' | 'unowned' | 'unsupported' | 'unavailable'
+  workspace: LemonMemoryWorkspace | null
+  /** 宿主解析到的原始工作区 id，或者只读面板不支持归属解析时的说明。 */
+  workspaceId?: string
+  reason?: string
+}
+
 export interface LemonMemoryDiagnostic {
   module?: LemonMemoryModule | 'root' | 'tags'
   code: string

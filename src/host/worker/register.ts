@@ -8,15 +8,12 @@ import { registerWorkerTools } from './tools.ts'
 import { WorkerRemoteService } from './remote.ts'
 import { isWorkerSpacePath } from '../workspaces.ts'
 import { isWorkspaceEnabledSync, onWorkspaceActivationChange } from '../workspace-activation.ts'
+import {
+  listWorkspaceSpaces,
+  type WorkspaceRegistryLike,
+} from '../workspace-directory.ts'
 
-interface WorkspaceEntity {
-  readonly id: string
-  readonly path: string
-}
-
-interface WorkspaceRegistryFace {
-  list(): readonly WorkspaceEntity[]
-  resolveByPath?(path: string): Promise<WorkspaceEntity | undefined>
+interface WorkspaceRegistryFace extends WorkspaceRegistryLike {
   delete?(id: string): Promise<void>
   readonly archivedSessionIds?: readonly string[]
 }
@@ -47,11 +44,10 @@ export function registerWorkers(
     try {
       const registry = registryFace()
       if (registry === undefined) return []
-      return registry
-        .list()
-        .filter((item) => !isWorkerSpacePath(item.path, memoryDir))
-        .filter((item) => isWorkspaceEnabledSync(item.path, memoryDir))
-        .map((item) => item.path)
+      return listWorkspaceSpaces(registry)
+        .filter((space) => !isWorkerSpacePath(space.path, memoryDir))
+        .filter((space) => isWorkspaceEnabledSync(space.path, memoryDir))
+        .map((space) => space.path)
     } catch {
       // 工作区服务还没就绪时先不调度；下一轮检查会重试。
       return []
@@ -76,6 +72,6 @@ export function registerWorkers(
     if (!isWorkspaceEnabledSync(changed, memoryDir)) service.cancelWorkspace(changed)
     else service.reload()
   }))
-  registerWorkerTools(ctx, service)
+  registerWorkerTools(ctx, service, memoryDir)
   new WorkerRemoteService(ctx, service)
 }

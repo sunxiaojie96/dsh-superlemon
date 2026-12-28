@@ -23,6 +23,7 @@ import type {
   LemonMemorySearchResult,
   LemonMemoryUpdatePatch,
   LemonMemoryWorkspaceOverview,
+  LemonSessionWorkspaceResult,
   LemonRecordAppendInput,
   LemonRecordCreateInput,
   LemonRecordEditInput,
@@ -100,6 +101,7 @@ export const LEMON_MEMORY_DESCRIPTORS: readonly InvocationDescriptor[] = [
     descriptor('saveStatic', [parameter('input')]),
     descriptor('status', [parameter('workspaceId', true)]),
     descriptor('workspaces', []),
+    descriptor('workspaceForSession', [parameter('sessionId')]),
     descriptor('setWorkspaceActivation', [parameter('workspaceId'), parameter('enabled')]),
     descriptor('tokenDebug', [parameter('sessionId')]),
     descriptor('retrievalStatus', []),
@@ -151,6 +153,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       saveStatic(input: LemonMemoryStaticSettings): Promise<RemoteResult<LemonMemorySaveStaticResult>>
       status(workspaceId?: string): Promise<RemoteResult<LemonMemoryStatus>>
       workspaces(): Promise<RemoteResult<LemonMemoryWorkspaceOverview[]>>
+      workspaceForSession(sessionId: string): Promise<RemoteResult<LemonSessionWorkspaceResult>>
       setWorkspaceActivation(
         workspaceId: string,
         enabled: boolean,

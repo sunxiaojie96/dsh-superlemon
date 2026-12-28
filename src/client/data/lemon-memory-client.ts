@@ -21,6 +21,7 @@ import type {
   LemonMemorySearchResult,
   LemonMemoryUpdatePatch,
   LemonMemoryWorkspaceOverview,
+  LemonSessionWorkspaceResult,
   LemonOpenLoopRemoveInput,
   LemonOpenLoopUpdateInput,
   LemonRecordAppendInput,
@@ -58,6 +59,7 @@ export interface LemonMemoryClient {
   saveContext(context: LemonMemoryContextSettings): Promise<LemonMemoryContextSettings>
   saveStatic(input: LemonMemoryStaticSettings): Promise<LemonMemorySaveStaticResult>
   workspaces(): Promise<LemonMemoryWorkspaceOverview[]>
+  workspaceForSession(sessionId: string): Promise<LemonSessionWorkspaceResult>
   status(): Promise<LemonMemoryStatus>
   setWorkspaceActivation(workspaceId: string, enabled: boolean): Promise<LemonWorkspaceActivationResult>
   tokenDebug(sessionId: string): Promise<LemonTokenDebugResult | null>
@@ -86,6 +88,7 @@ export interface LemonMemoryRemote {
   ): Promise<RemoteResult<LemonMemoryContextSettings>>
   saveStatic(input: LemonMemoryStaticSettings): Promise<RemoteResult<LemonMemorySaveStaticResult>>
   workspaces(): Promise<RemoteResult<LemonMemoryWorkspaceOverview[]>>
+  workspaceForSession(sessionId: string): Promise<RemoteResult<LemonSessionWorkspaceResult>>
   setWorkspaceActivation(
     workspaceId: string,
     enabled: boolean,
@@ -167,6 +170,8 @@ export function createLemonMemoryClient(
     },
     saveStatic: async (input) => unwrapRemote(requireRemote().saveStatic(input)),
     workspaces: async () => unwrapRemote(requireRemote().workspaces()),
+    workspaceForSession: async (sessionId) =>
+      unwrapRemote(requireRemote().workspaceForSession(sessionId)),
     setWorkspaceActivation: async (workspaceId, enabled) =>
       unwrapRemote(requireRemote().setWorkspaceActivation(workspaceId, enabled)),
     // 用 async 包一层：remote 未挂载时抛错会变成 rejected promise，而不是同步异常。

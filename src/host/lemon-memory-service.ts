@@ -12,6 +12,12 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { DEFAULT_MEMORY_DIR, detectLayoutAt, normalizeMemoryDir } from './memory/layout.ts'
 import { isWorkerSpacePath } from './workspaces.ts'
 import {
+  listWorkspaceSpaces,
+  resolveSessionWorkspace,
+  type WorkspaceDirectorySpace,
+  type WorkspaceRegistryLike,
+} from './workspace-directory.ts'
+import {
   activationDiagnostic,
   ensureEnabledMemoryRootSync,
   getWorkspaceActivationSync,
@@ -65,6 +71,7 @@ import type {
   LemonMemoryWorkspaceCounts,
   LemonMemoryWorkspaceOption,
   LemonMemoryWorkspaceOverview,
+  LemonSessionWorkspaceResult,
   LemonRecordAppendInput,
   LemonRecordCreateInput,
   LemonRecordEditInput,
@@ -103,17 +110,6 @@ const MEMORY_MODULE_BY_SEARCH: Record<SearchModuleId, LemonMemoryModule> = {
 
 const LEMON_MEMORY_MODULES = Object.keys(SEARCH_MODULE_BY_MEMORY) as LemonMemoryModule[]
 
-interface WorkspaceEntity {
-  id: string
-  title: string
-  path: string
-}
-
-interface WorkspaceRegistryFace {
-  get(id: string): WorkspaceEntity | undefined
-  list(): WorkspaceEntity[]
-}
-
 interface MemoryLayout {
   memoryRoot: string | null
 }
@@ -125,8 +121,8 @@ export async function detectMemoryLayout(
   return { memoryRoot: await detectLayoutAt(workspaceRoot, memoryDir) }
 }
 
-function toWorkspace(entity: WorkspaceEntity): LemonMemoryWorkspace {
-  return { id: entity.id, title: entity.title, root: entity.path }
+function toWorkspace(space: WorkspaceDirectorySpace): LemonMemoryWorkspace {
+  return { id: space.id, title: space.title, root: space.path }
 }
 
 /**
@@ -424,25 +420,28 @@ export class LemonMemoryService extends TypertRemoteService {
     return this.ctx.get('settings') as SettingsServiceFace | undefined
   }
 
-  private workspaceEntities(): WorkspaceEntity[] {
-    let registry: WorkspaceRegistryFace | undefined
+  private workspaceRegistry(): WorkspaceRegistryLike | undefined {
     try {
-      registry = this.ctx.get('workspaceRegistry') as WorkspaceRegistryFace | undefined
+      return this.ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
     } catch {
-      registry = undefined
+      return undefined
     }
+  }
+
+  private workspaceSpaces(): WorkspaceDirectorySpace[] {
+    const registry = this.workspaceRegistry()
     if (!registry) return []
     // Worker 的自治空间也会被注册成 DSH 工作区，不能让它出现在项目工作区选择里。
-    return registry.list().filter((item) => !isWorkerSpacePath(item.path, this.memoryDir))
+    return listWorkspaceSpaces(registry).filter((space) => !isWorkerSpacePath(space.path, this.memoryDir))
   }
 
   private async workspaceOptions(): Promise<LemonMemoryWorkspaceOption[]> {
     return Promise.all(
-      this.workspaceEntities().map(async (workspace): Promise<LemonMemoryWorkspaceOption> => {
-        const activation = getWorkspaceActivationSync(workspace.path, this.memoryDir)
+      this.workspaceSpaces().map(async (space): Promise<LemonMemoryWorkspaceOption> => {
+        const activation = getWorkspaceActivationSync(space.path, this.memoryDir)
         if (!activation.enabled) {
           return {
-            workspace: toWorkspace(workspace),
+            workspace: toWorkspace(space),
             memoryRoot: null,
             activation: activation.state,
             ...(activation.diagnostic === undefined
@@ -452,17 +451,17 @@ export class LemonMemoryService extends TypertRemoteService {
         }
         // 已经明确启用的工作区可以补建空记忆库；禁用工作区永不因读取而落盘。
         try {
-          const memoryRoot = ensureEnabledMemoryRootSync(workspace.path, this.memoryDir)
-            ?? await this.detectLayout(workspace.path).then((layout) => layout.memoryRoot)
+          const memoryRoot = ensureEnabledMemoryRootSync(space.path, this.memoryDir)
+            ?? await this.detectLayout(space.path).then((layout) => layout.memoryRoot)
           return {
-            workspace: toWorkspace(workspace),
+            workspace: toWorkspace(space),
             memoryRoot,
             activation: 'enabled',
             ...(activation.diagnostic === undefined ? {} : { activationDiagnostic: activation.diagnostic }),
           }
         } catch (error) {
           return {
-            workspace: toWorkspace(workspace),
+            workspace: toWorkspace(space),
             memoryRoot: null,
             activation: 'error',
             activationDiagnostic: error instanceof Error ? error.message : String(error),
@@ -477,14 +476,41 @@ export class LemonMemoryService extends TypertRemoteService {
     workspaceId: string,
     enabled: boolean,
   ): Promise<LemonWorkspaceActivationResult> {
-    const entity = this.workspaceEntities().find((item) => item.id === workspaceId)
-    if (!entity) throw new Error(`WORKSPACE_NOT_FOUND: 找不到工作区 ${workspaceId}`)
-    const activation = setWorkspaceActivationSync(entity.path, enabled, this.memoryDir)
+    const space = this.workspaceSpaces().find((item) => item.workspaceIds.includes(workspaceId))
+    if (!space) throw new Error(`WORKSPACE_NOT_FOUND: 找不到工作区 ${workspaceId}`)
+    const activation = setWorkspaceActivationSync(space.path, enabled, this.memoryDir)
     return {
       workspaceId,
       activation,
       ...(activation.diagnostic === undefined ? {} : { message: activation.diagnostic }),
     }
+  }
+
+  /**
+   * 面板打开会话时按会话归属选工作区。同一目录的多个工作区记录共享代表项；
+   * 记录存在但主目录不可用时返回 unavailable，客户端不得退回 cwd 猜测。
+   */
+  async workspaceForSession(sessionId: string): Promise<LemonSessionWorkspaceResult> {
+    const resolution = resolveSessionWorkspace(this.workspaceRegistry(), sessionId)
+    if (resolution.status !== 'resolved') {
+      return {
+        status: resolution.status,
+        workspace: null,
+        ...(resolution.status === 'unavailable'
+          ? { workspaceId: resolution.workspaceId, reason: resolution.reason }
+          : {}),
+      }
+    }
+    const space = this.workspaceSpaces().find((item) => item.path === resolution.path)
+    if (space === undefined) {
+      return {
+        status: 'unavailable',
+        workspace: null,
+        workspaceId: resolution.workspaceId,
+        reason: '会话所属工作区的目录不可用',
+      }
+    }
+    return { status: 'resolved', workspace: toWorkspace(space), workspaceId: resolution.workspaceId }
   }
 
   private async detectLayout(workspaceRoot: string): Promise<MemoryLayout> {
@@ -586,7 +612,11 @@ export class LemonMemoryService extends TypertRemoteService {
    */
   async status(workspaceId?: string): Promise<LemonMemoryStatus> {
     const workspaces = await this.workspaceOptions()
-    const selected = selectWorkspaceOption(workspaces, workspaceId)
+    // 同一目录的多个工作区记录指向同一个记忆库：任一别名都选到该目录的代表项。
+    const canonicalId = workspaceId === undefined
+      ? undefined
+      : this.workspaceSpaces().find((space) => space.workspaceIds.includes(workspaceId))?.id
+    const selected = selectWorkspaceOption(workspaces, canonicalId)
     if (!selected) {
       return {
         ok: false,
@@ -1115,6 +1145,7 @@ markRemoteMethods(LemonMemoryService.prototype, [
   'saveStatic',
   'status',
   'workspaces',
+  'workspaceForSession',
   'setWorkspaceActivation',
   'tokenDebug',
   'retrievalStatus',

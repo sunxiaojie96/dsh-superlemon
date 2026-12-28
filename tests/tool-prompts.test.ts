@@ -55,3 +55,31 @@ test('任务和 Worker 的诊断已合并进列表工具', () => {
   assert.ok(names.includes('lemon_work_job_list'))
   assert.ok(names.includes('lemon_work_worker_list'))
 })
+
+test('事件流条件必填与记忆列表全模块模式在描述里说清楚', () => {
+  for (const name of ['lemon_open_loops_create', 'lemon_open_loops_move']) {
+    const prompt = TOOL_PROMPTS[name as 'lemon_open_loops_create' | 'lemon_open_loops_move']
+    assert.match(prompt, /条件必填（不在顶层 required 列表中，必须按/)
+    assert.match(prompt, /缺任何一个都会校验失败/)
+    assert.doesNotMatch(prompt, /返回新的组、path/)
+  }
+  const create = OPEN_LOOP_TOOLS.find((tool) => tool.name === 'lemon_open_loops_create')
+  assert.ok(create !== undefined)
+  const schema = create.parameters as {
+    description?: string
+    required?: readonly string[]
+    properties?: Record<string, { description?: string }>
+  }
+  assert.match(schema.description ?? '', /priority 除 N 组外必传/)
+  assert.match(schema.properties?.priority?.description ?? '', /条件必填/)
+  assert.match(schema.properties?.nextReview?.description ?? '', /条件必填/)
+  assert.match(schema.properties?.reporter?.description ?? '', /条件必填/)
+  assert.equal(schema.required?.includes('priority'), false)
+
+  const memoryList = MEMORY_TOOLS.find((tool) => tool.name === 'lemon_memory_list')
+  assert.ok(memoryList !== undefined)
+  assert.match(memoryList.description, /module 可省略/)
+  assert.match(memoryList.description, /status 必须与 module 一起使用/)
+  const memorySchema = memoryList.parameters as { required?: readonly string[] }
+  assert.equal(memorySchema.required?.includes('module') ?? false, false)
+})

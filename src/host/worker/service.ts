@@ -89,13 +89,15 @@ export interface WorkerPluginConfig {
 
 export interface WorkerWorkspaceEntity {
   readonly id: string
-  readonly path: string
+  readonly path?: string
 }
 
 /** 宿主工作区注册表里删除记录所需的最小接口。 */
 export interface WorkerWorkspaceRegistry {
-  resolveByPath?(path: string): Promise<WorkerWorkspaceEntity | undefined>
-  delete?(id: string): Promise<void>
+  resolveByPath?(path: string): Promise<WorkerWorkspaceEntity | undefined> | WorkerWorkspaceEntity | undefined
+  /** 0.4：同一主目录可能被多个工作区记录引用，删除 Worker 时要一并清理。 */
+  findByMainDirectory?(path: string): Promise<readonly WorkerWorkspaceEntity[]> | readonly WorkerWorkspaceEntity[]
+  delete?(id: string): Promise<unknown>
   /** 归档是注册表级状态；只用于判断会话还能不能复用。 */
   readonly archivedSessionIds?: readonly string[]
 }
@@ -814,12 +816,20 @@ export class WorkerService {
     if (target === root || !target.startsWith(`${root}${sep}`)) return false
     const registry = this.workspaceRegistry?.()
     if (registry === undefined) return false
-    const resolveByPath = registry.resolveByPath?.bind(registry)
     const deleteWorkspace = registry.delete?.bind(registry)
-    if (resolveByPath === undefined || deleteWorkspace === undefined) return false
-    const entity = await resolveByPath(path)
-    if (entity === undefined) return false
-    await deleteWorkspace(entity.id)
+    if (deleteWorkspace === undefined) return false
+    let entities: readonly WorkerWorkspaceEntity[] = []
+    const findByMainDirectory = registry.findByMainDirectory?.bind(registry)
+    if (findByMainDirectory !== undefined) {
+      entities = await findByMainDirectory(target)
+    } else {
+      const resolveByPath = registry.resolveByPath?.bind(registry)
+      if (resolveByPath === undefined) return false
+      const entity = await resolveByPath(path)
+      if (entity !== undefined) entities = [entity]
+    }
+    if (entities.length === 0) return false
+    for (const entity of entities) await deleteWorkspace(entity.id)
     return true
   }
 

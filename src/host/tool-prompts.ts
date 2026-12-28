@@ -27,9 +27,9 @@ export const TOOL_PROMPTS = {
     '检索记忆库，返回匹配条目的摘要、id 和当前 version。\n' +
     '搜索机制为 OR：命中任一分词即可返回，命中多个词的结果通常更靠前。关键词用空格或逗号分隔；建议用具体的关键词，可同时带上同义说法或相关线索。',
   lemon_memory_get:
-    '按 id 读取一条记忆条目的正文、来源和当前 version。知识或经验详情含被智能体读取的阅读数 views；调用本工具读取这类详情会增加一次阅读数，返回的 views 已计入本次读取；列表、搜索和用户在面板中查看不增加。正文每节最多显示 4000 字，超出的部分不会一次全部带出：被截断的小节末尾会写明本节总字数和下一次该传的 offset。把那个 offset 传回来，会继续显示被截断小节的后续内容；已经完整显示过的小节不再重复。',
+    '按 id 读取一条记忆条目的正文、来源和当前 version。事件流条目一并返回 priority、due、dueReason、nextReview、reporter 等分诊字段。知识或经验详情含被智能体读取的阅读数 views；调用本工具读取这类详情会增加一次阅读数，返回的 views 已计入本次读取；列表、搜索和用户在面板中查看不增加。正文每节最多显示 4000 字，超出的部分不会一次全部带出：被截断的小节末尾会写明本节总字数和下一次该传的 offset。把那个 offset 传回来，会继续显示被截断小节的后续内容；已经完整显示过的小节不再重复。',
   lemon_memory_list:
-    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。按编号升序（日记录按日期倒序）。知识和经验的摘要含阅读数 views，列表读取不增加阅读数。不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，可按 from/to 日期筛选，传 status=all 会被忽略（等同不传），其他 status 值会报错。读取失败会单独告警，不会当作完整覆盖。',
+    '按模块列出条目摘要，不需要关键词，适合完整遍历或分页查看；只返回摘要、总数和分页信息，不返回正文和文件路径。module 可省略：不传时按 knowledge、experience、user、records 的顺序列出全部模块的未过期条目，每条前标出所属模块，并统一分页。传入 module 时按编号升序（knowledge/experience/user 按编号，records 按日期倒序）。知识和经验的摘要含阅读数 views，列表读取不增加阅读数。status 必须与 module 一起使用；不传 status 时只列未过期条目：knowledge 可用 items/expired/all，experience 可用 active/expired/all，user 可用 confirmed/observed/hypothesis/expired/all；records 不筛选状态，可按 from/to 日期筛选，传 status=all 会被忽略（等同不传），其他 status 值会报错。读取失败会单独告警，不会当作完整覆盖。',
   lemon_memory_record:
     `把刚发生的决定、证据、承诺、更正或新事实追加到当天日记录，作为后续回顾和沉淀的原始记录。
 
@@ -97,16 +97,18 @@ module=user（对用户的稳定理解）：还要给 kind 和 dimension。
   lemon_open_loops_focus:
     '用途：事件流（open-loops）的每日分诊。按规则给每条打分，告诉你“现在最该看什么”，而不是把所有未决事项平铺出来。\n' +
     '默认看 W/A/C/B/D，阈值 25；N 组单独列为长期关注，S 组默认不显示（可用 includeS 打开）。\n' +
-    '每条返回 id、组、标题、摘要、priority、due、next_review、分数和加分原因。\n' +
+    '每条返回 id、组、标题、摘要、priority、due、nextReview、分数和加分原因；末尾说明参与评分、达标和低于阈值被过滤的条数。\n' +
     '什么时候用：用户问“现在最该做什么/有什么卡着/今天该跟什么”，或每轮开始需要判断优先级。\n' +
     '本工具只读，只返回摘要和评分，不返回完整正文。',
   lemon_open_loops_create:
     `把一件需要持续跟踪的事创建为事件流条目，返回 OL 编号和 version。适用于用户说“记一下这件事/等 X 回复/我需要做 Y/缺 Z 信息”；一次性、已经完成的事实不建事件流。同一事项只保留一条。
 
+条件必填（不在顶层 required 列表中，必须按 group 补齐）：priority 除 N 外必传；A 组还必须给 nextReview；W 组还必须给 reporter；有 due 时必须同时给 dueReason。缺任何一个都会校验失败。
+
 正文小节写“现在”的快照，不写编年史：每次变化整节重写，过时事实删掉；变动记录由宿主维护，不要传。
 
 due 是“再晚做就没意义”的日期，不是事件发生日；有 due 必须同时给 dueReason；nextReview 一般早于 due；N 组不写 due；S 组的 due 是历史，nextReview 可以晚于它。
-priority 除 N 外必填；A 必须给 nextReview；W 必须给 reporter；tags 2-5 个。
+tags 2-5 个。
 
 group 决定语义和正文小节：${GROUP_HELP}。`,
   lemon_open_loops_update:
@@ -122,9 +124,11 @@ due 和 dueReason 必须成对出现；nextReview 一般早于 due；N 不写 du
 
 note 写这次看到什么、为什么还没推进、下次要做什么；会追加到变动记录。nextReview 可选，用来设置下次查看日期，传空字符串清空。必须带 id 和条目当前 version。`,
   lemon_open_loops_move:
-    `把事件流条目从一个组转到另一个组，返回新的组、path 和 version，原条目会被移除。
+    `把事件流条目从一个组转到另一个组，返回新的组和 version，原条目会被移除。
 
-必须提供目标组的完整内容：title、summary、tags、sections，以及目标组必填字段（priority、A 的 nextReview、W 的 reporter、有 due 时的 dueReason）；不能只传 targetGroup。sections 写目标组的当前状态快照，不写编年史，按目标组的字段要求填写。
+目标组字段是条件必填（不在顶层 required 列表中，必须按 targetGroup 补齐）：priority 除 N 外必传；A 组还必须给 nextReview；W 组还必须给 reporter；有 due 时必须同时给 dueReason。缺任何一个都会校验失败。
+
+必须提供目标组的完整内容：title、summary、tags、sections 及上述条件必填字段；不能只传 targetGroup。sections 写目标组的当前状态快照，不写编年史，按目标组的字段要求填写。
 
 组别语义：等他拍板 → A，等外部 → B，我该做 → C，缺信息 → D，Worker 卡住 → W，先搁置 → S，长期关注 → N。`,
   lemon_open_loops_remove:
@@ -135,7 +139,7 @@ note 写这次看到什么、为什么还没推进、下次要做什么；会追
 必须带 id、version 和 conclusion；conclusion 写最终结论和为什么结束，不要只写“结束了”，它会写进日记录。title/date/at 可选。如果结论已写入日记录但删除条目失败，会返回错误并说明记录已写入，避免结论丢失。`,
 
   lemon_work_job_list:
-    '查看脚本任务（job）和调度状态：后台调度进程、调度器启停、最近一次检查、运行中的任务，以及每个任务的触发方式、下次运行/监听路径、上次结果和配置问题。有配置问题时直接列出原因；后台进程不可用时明确说明原因和状态未知，不伪装成没有任务；给 name 时输出单个任务的详情；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的任务。定义在 <工作区>/.lemon/jobs/<名字>/job.yml，只读。',
+    '查看脚本任务（job）和调度状态：后台调度进程、调度器启停、最近一次检查、运行中的任务，以及每个任务的触发方式、下次运行/监听路径、上次结果和配置问题。没有任务或没有可调度的 DSH 工作区时也会返回调度状态；只有已在 DSH 中登记并在 Super Lemon 中启用的工作区可调度，仅从某个目录启动会话或已有记忆不会自动登记。有配置问题时直接列出原因；后台进程不可用时明确说明原因和状态未知，不伪装成没有任务；给 name 时输出单个任务的详情；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的任务。定义在 <工作区>/.lemon/jobs/<名字>/job.yml，只读。',
   lemon_work_job_create:
     '按规范创建一个脚本任务：生成 <工作区>/.lemon/jobs/<name>/job.yml，默认同时生成 run.sh 模板并让 command 指向它。只创建，不修改和删除任务；创建后请在任务目录里写脚本并测试。',
   lemon_work_job_run:
@@ -146,7 +150,7 @@ note 写这次看到什么、为什么还没推进、下次要做什么；会追
     '查看任务最近一次运行的日志尾部。',
 
   lemon_work_worker_list:
-    '查看 AI Worker 的列表、状态和问题诊断：每个 Worker 的启用/停用、触发方式、上次结果、是否正在运行，以及定义问题和最近运行问题的详细原因；未发现问题时明确显示“未发现问题”；不运行任何 Task。给 name 时输出单个 Worker 的完整定义（模型、执行空间、记忆、权限、超时、会话复用等）；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的 Worker。定义在 <工作区>/.lemon/workers/<名字>/worker.yml，只读。',
+    '查看 AI Worker 的列表、状态和问题诊断：每个 Worker 的启用/停用、触发方式、上次结果、是否正在运行，以及定义问题和最近运行问题的详细原因；未发现问题时明确显示“未发现问题”；不运行任何 Task。即使一个 Worker 都没有配置，也返回调度启停状态、Worker 数量和空列表说明；用 workspace 限定时只统计该工作区的 Worker 与问题。给 name 时输出单个 Worker 的完整定义（模型、执行空间、记忆、权限、超时、会话复用等）；用 workspace 限定到一个已启用工作区，不会返回其它或已停用工作区的 Worker。定义在 <工作区>/.lemon/workers/<名字>/worker.yml，只读。',
   lemon_work_worker_create:
     '创建一个新的 Worker 目录，生成带注释的 worker.yml、系统提示词 Worker.md、任务 task.md 和 skills/。创建后按需修改这些文件；不要覆盖已有目录。',
   lemon_work_worker_delete:

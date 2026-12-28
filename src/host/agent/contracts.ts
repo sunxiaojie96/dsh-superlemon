@@ -1,6 +1,7 @@
 /** 宿主能力的最小契约：工具注册、系统提示词段落和 agent session。 */
 
 import type { LemonRetrievalMeta } from '../../shared/retrieval.ts'
+import type { WorkspaceRegistryLike } from '../workspace-directory.ts'
 
 export interface DshContentBlock {
   type: 'text'
@@ -128,6 +129,8 @@ export interface DshToolRunContext {
   signal: AbortSignal
   /** 插件配置的记忆目录名；缺省时用默认值。 */
   memoryDir?: string
+  /** 由插件工具包装器注入的只读归属解析入口。 */
+  workspaceRegistry?: WorkspaceRegistryLike | undefined
 }
 
 export interface DshToolDefinition {

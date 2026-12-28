@@ -32,6 +32,7 @@ import {
   type LemonMemoryContextSettings,
 } from '../../shared/settings.ts'
 import { isMemoryActiveForAgent, memoryRootForAgent } from './workspace.ts'
+import { workspaceRegistryFromContext } from '../workspace-directory.ts'
 import { isLemonWorker } from '../worker/marker.ts'
 import { recordLastQuery } from '../retrieval/index.ts'
 
@@ -287,10 +288,11 @@ export function registerMemoryContext(
     // Worker 有自己注入的人设与只读记忆策略，不再叠加标准记忆简报。
     if (isLemonWorker(payload.agent)) return decision
     // 未启用或已停用的工作区既不注入简报，也不触发相关检索与后台索引。
-    if (!isMemoryActiveForAgent(payload.agent, memoryDir)) return decision
+    const workspaceRegistry = workspaceRegistryFromContext(ctx)
+    if (!isMemoryActiveForAgent(payload.agent, memoryDir, workspaceRegistry)) return decision
 
     try {
-      const root = await memoryRootForAgent(payload.agent, memoryDir)
+      const root = await memoryRootForAgent(payload.agent, memoryDir, workspaceRegistry)
       if (root === null) return decision
 
       const query = queryFromStep(payload)

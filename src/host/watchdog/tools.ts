@@ -368,7 +368,10 @@ function formatStatus(status: WatchdogStatus, rows: readonly WatchdogJobRow[]): 
   ]
   if (status.skipNote !== null) lines.push(`上次跳过：${status.skipNote}`)
   if (status.workspaces.length === 0) {
-    lines.push('工作区：还没有可调度的 DSH 工作区')
+    lines.push(
+      '工作区：还没有可调度的 DSH 工作区（需要先在 DSH 中登记，并在 Super Lemon 中启用且目录存在；' +
+        '仅从某个目录启动会话或该目录里已有记忆，不会自动把它登记为调度工作区）',
+    )
   } else {
     lines.push('工作区：')
     for (const workspace of status.workspaces) {

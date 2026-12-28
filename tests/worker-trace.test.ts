@@ -348,6 +348,7 @@ test('Worker 运行：取消后的收尾事件计入 seqEnd', async () => {
     }
     const session = {
       header: { id: 'worker-session' },
+      append(): void {},
       get seq(): number {
         return events.length
       },
@@ -403,6 +404,68 @@ test('Worker 运行：取消后的收尾事件计入 seqEnd', async () => {
   }
 })
 
+test('Worker 运行：三种权限直接写沙箱模式事件，并始终禁止审批等待', async () => {
+  const ws = mkdtempSync(join(tmpdir(), 'lemon-worker-permission-'))
+  try {
+    mkdirSync(join(ws, '.lemon', 'memory', 'user'), { recursive: true })
+    const service = new WorkerService({} as Context, {
+      workspaces: () => [ws],
+      memoryDir: '.lemon',
+      config: { enabled: true },
+    })
+    service.create({ name: 'guarded' })
+    const worker = loadWorkspaceWorkers(ws, '.lemon')[0]
+    assert.ok(worker !== undefined)
+    worker.model = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
+    worker.sessionWorkspace = 'none'
+
+    for (const permission of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
+      worker.permission = permission
+      const appended: Array<{ type: string; data?: TraceEvent['data'] }> = []
+      const events: TraceEvent[] = []
+      const append = (type: string, data?: TraceEvent['data']): void => {
+        appended.push(data === undefined ? { type } : { type, data })
+        events.push(event(events.length, type, 1000 + events.length, data))
+      }
+      const session = {
+        header: { id: `worker-${permission}` },
+        append,
+        get seq(): number {
+          return events.length
+        },
+        eventAt(seq: number): TraceEvent | undefined {
+          return events[seq]
+        },
+      }
+      const agent = {
+        session,
+        status: 'idle',
+        async whenIdle(): Promise<void> {},
+        followup(): void {
+          append('turn/start', {})
+          append('turn/end', { reason: { kind: 'completed' } })
+        },
+        cancel(): void {},
+      }
+      const ctx = {
+        get: (name: string) => name === 'agents'
+          ? { create: async () => ({ agent, dispose: async () => {} }), resume: async () => ({ agent, dispose: async () => {} }) }
+          : undefined,
+      } as unknown as Context
+
+      const outcome = await runWorker(ctx, worker, `run-${permission}`, '做一点事', '.lemon')
+      assert.equal(outcome.outcome, 'success')
+      assert.deepEqual(appended.slice(0, 2), [
+        { type: 'sandbox/mode', data: { mode: permission } },
+        { type: 'approval/policy', data: { policy: 'never' } },
+      ])
+      assert.equal(outcome.seqStart, 2)
+    }
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})
+
 test('Worker 运行：只有 self-wake Worker 注册唤醒工具', async () => {
   const ws = mkdtempSync(join(tmpdir(), 'lemon-worker-wake-tool-'))
   try {
@@ -425,9 +488,21 @@ test('Worker 运行：只有 self-wake Worker 注册唤醒工具', async () => {
       assert.ok(worker !== undefined)
       worker.model = { provider: 'deepseek', model: 'deepseek-v4.1-flash' }
       worker.sessionWorkspace = 'none'
+      if (name === 'waker') {
+        worker.tools = {
+          allow: [
+            'read',
+            'lemon_work_worker_deliverables',
+            'lemon_work_worker_report',
+            'lemon_work_worker_raise_blocker',
+            'lemon_work_worker_wake',
+          ],
+        }
+      }
       const events: TraceEvent[] = []
       const session = {
         header: { id: `worker-${name}` },
+        append(): void {},
         get seq(): number {
           return events.length
         },
@@ -437,12 +512,19 @@ test('Worker 运行：只有 self-wake Worker 注册唤醒工具', async () => {
       }
       const registered: string[] = []
       const followed: string[] = []
+      const restrictions: unknown[] = []
       const agentCtx = {
         tools: {
           register(tool: { name?: string }): void {
             if (tool.name !== undefined) registered.push(tool.name)
           },
-          restrict(): void {},
+          restrict(filter: unknown): void {
+            restrictions.push(filter)
+            const inherited = new Set(['read', 'bash', 'apply_patch', 'lemon_work_worker_deliverables'])
+            for (const name of (filter as { allow?: readonly string[] }).allow ?? []) {
+              if (!inherited.has(name)) throw new Error(`tools.restrict() names unknown inherited tool "${name}"`)
+            }
+          },
         },
       }
       const agent = {
@@ -495,6 +577,9 @@ test('Worker 运行：只有 self-wake Worker 注册唤醒工具', async () => {
         assert.match(followed[0] ?? '', /builder 的运行（结果 success，runId run-up）/)
       } else {
         assert.equal(followed[0], '做一点事')
+      }
+      if (name === 'waker') {
+        assert.deepEqual(restrictions, [{ allow: ['read', 'lemon_work_worker_deliverables'] }])
       }
       return registered
     }

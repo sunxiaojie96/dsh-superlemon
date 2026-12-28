@@ -257,9 +257,10 @@ tools:
   deny: ["bash"]
 ```
 
-- `allow` 非空时优先，只保留列出的工具。
+- `allow` 非空时优先，只保留列出的宿主内置或全局工具；名称按当前宿主实际暴露的工具填写（例如 `read`、`write`、`edit`、`apply_patch`、`bash`、`glob`、`grep`、`web_search`）。DSH 0.4 会在列出未知的 inherited 工具名时拒绝启动，`run_code` 也不能写进 `allow` 或 `deny`。
 - 否则按默认限制：deny 脚本 job 管理、Worker 管理、记忆写工具（取决于 memory 模式），再合并 `deny`。
-- 默认限制不会 deny `lemon_work_worker_report`、`lemon_work_worker_deliverables`、`lemon_work_worker_raise_blocker`；`lemon_work_worker_wake` 只注册给 self-wake Worker 自身，普通 Worker 和主会话看不到它。
+- `lemon_work_worker_report`、`lemon_work_worker_raise_blocker` 和只在 self-wake Worker 上注册的 `lemon_work_worker_wake` 是运行通道，由插件直接注册在 Worker 自己的作用域里，不受 `allow` / `deny` 过滤；旧配置里把它们写在 `allow` 中仍然兼容（会被忽略，不会报未知工具）。普通 Worker 和主会话看不到 `lemon_work_worker_wake`。
+- `lemon_work_worker_deliverables` 是全局只读工具，需要列在 `allow` 里才会在显式白名单下保留。
 - 不要为了省事直接 allow 全部管理工具；Worker 不应该创建/删除其它 Worker 或 job。
 
 ### session_workspace

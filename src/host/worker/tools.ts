@@ -9,6 +9,9 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import { booleanArg, integerArg, nullableStringArg, recordOf, stringArg, stringListArg, text } from '../agent/tool-utils.ts'
 import type { DshAgentServices, DshToolDefinition } from '../agent/contracts.ts'
+import { workspacePathForAgent } from '../agent/workspace.ts'
+import { DEFAULT_MEMORY_DIR } from '../memory/layout.ts'
+import { workspaceRegistryFromContext } from '../workspace-directory.ts'
 import type {
   WorkerCheckProblem,
   WorkerCheckReport,
@@ -28,12 +31,19 @@ import { lemonWorkerName } from './marker.ts'
 import { workersDir } from './workers.ts'
 import { TOOL_PROMPTS } from '../tool-prompts.ts'
 
-export function registerWorkerTools(ctx: Context, service: WorkerService): void {
+export function registerWorkerTools(ctx: Context, service: WorkerService, memoryDir: string = DEFAULT_MEMORY_DIR): void {
   ctx.inject(['tools'], (child) => {
     const tools = (child as unknown as DshAgentServices).tools
     if (tools === undefined) return
     child.effect(() => {
-      const disposers = workerTools(service).map((tool) => tools.register(tool))
+      const disposers = workerTools(service).map((tool) => tools.register({
+        ...tool,
+        execute: (args, exec) => tool.execute(args, {
+          ...exec,
+          memoryDir,
+          workspaceRegistry: workspaceRegistryFromContext(ctx),
+        }),
+      }))
       return () => {
         for (const dispose of disposers) dispose()
       }
@@ -71,18 +81,18 @@ export function workerTools(service: WorkerService): DshToolDefinition[] {
           return formatWorkerDetail(row, starts.get(workerKey(row)))
         }
         const scopedRows = workspace === undefined ? rows : rows.filter((row) => row.workspace === workspace)
-        if (workspace !== undefined && scopedRows.length === 0) {
-          return `工作区 ${workspace} 下没有配置任何 Worker。`
-        }
-        if (scopedRows.length === 0) return formatWorkerList(status, scopedRows, starts, service.check())
         const report = service.check()
         const scopedKeys = new Set(scopedRows.map(workerKey))
         const problems = report.problems.filter((item) => scopedKeys.has(workerKey(item)))
-        return formatWorkerList(status, scopedRows, starts, {
+        const scopedReport = {
           total: scopedRows.length,
           ok: scopedRows.length - problems.length,
           problems,
-        })
+        }
+        const emptyMessage = workspace === undefined
+          ? undefined
+          : `工作区 ${workspace} 下还没有配置任何 Worker。先建一个：${workspace}/.lemon/workers/<名字>/worker.yml。`
+        return formatWorkerList(status, scopedRows, starts, scopedReport, emptyMessage)
       },
     },
     {
@@ -313,10 +323,18 @@ export function workerTools(service: WorkerService): DshToolDefinition[] {
         const input = recordOf(args)
         const worker = stringArg(input, 'worker')
         const limit = integerArg(input, 'limit', 5, 1, 20)
+        const agent = exec.agent
+        if (agent === undefined) {
+          return formatDeliverables(service.deliverables({ worker, limit, cwd: undefined }))
+        }
+        const workspace = workspacePathForAgent(agent, exec.memoryDir, exec.workspaceRegistry)
+        if (workspace === null) {
+          throw new Error('WORKSPACE_UNAVAILABLE: 无法确定当前会话所属的工作区，因此不能查看交付物')
+        }
         return formatDeliverables(service.deliverables({
           worker,
           limit,
-          cwd: exec.agent?.session.header.cwd,
+          workspace,
         }))
       },
     },
@@ -380,8 +398,8 @@ export function formatWorkerList(
   rows: readonly WorkerRow[],
   starts: Map<string, string>,
   report: WorkerCheckReport,
+  emptyMessage?: string,
 ): string {
-  if (rows.length === 0) return '还没有配置任何 Worker。先建一个：<工作区>/.lemon/workers/<名字>/worker.yml。'
   const running = rows.filter((row) => row.running).length
   const summary = [
     `共 ${rows.length} 个 Worker`,
@@ -393,6 +411,14 @@ export function formatWorkerList(
     summary.join(' · '),
     '',
   ]
+  if (rows.length === 0) {
+    lines.push(
+      emptyMessage ??
+        '还没有配置任何 Worker。先建一个：<工作区>/.lemon/workers/<名字>/worker.yml。' +
+          '如果已经放了 Worker 文件，请确认所属工作区已在 DSH 中登记并在 Super Lemon 中启用、目录仍然存在。',
+    )
+    return lines.join('\n')
+  }
   const problemCounts = new Map(report.problems.map((item) => [workerKey(item), item.problems.length]))
   for (const row of rows) lines.push(formatWorkerRow(row, starts.get(workerKey(row)), problemCounts.get(workerKey(row)) ?? 0))
   if (report.problems.length > 0) {

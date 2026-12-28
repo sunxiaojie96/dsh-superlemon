@@ -234,13 +234,13 @@ test('parseMemoryActivityResult: 事件流 focus / 创建 / 复核 / 转组 / �
     'lemon_open_loops_focus',
     {},
     [
-      '最该看（2 条，阈值 25）：',
+      '最该看（显示 2 条，共 2 条达标，阈值 25）：',
       '- [OL-0001][A] 等用户确认布局（score 40；priority 高；due 2026-12-20）',
       '  摘要预览',
       '  加分：到期 +20',
       '',
       '长期关注（N，1 条）：',
-      '- [OL-0009] 长期观察（next_review 2026-12-30）',
+      '- [OL-0009] 长期观察（nextReview 2026-12-30）',
       '',
       '已搁置（S，1 条）：',
       '- [OL-0010] 搁置事项',
@@ -259,7 +259,7 @@ test('parseMemoryActivityResult: 事件流 focus / 创建 / 复核 / 转组 / �
   const created = parseMemoryActivityResult(
     'lemon_open_loops_create',
     { title: '新待办' },
-    '已创建 [OL-0011][C] 新待办（priority 中；due 2026-12-22；version 1）\npath: x',
+    '已创建 [OL-0011][C] 新待办（priority 中；due 2026-12-22；version 1）',
     41,
   )
   assert.equal(created[0]?.action, 'update')
@@ -268,7 +268,7 @@ test('parseMemoryActivityResult: 事件流 focus / 创建 / 复核 / 转组 / �
   const reviewed = parseMemoryActivityResult(
     'lemon_open_loops_review',
     { id: 'OL-0011' },
-    '已记录复核 [OL-0011][C] 新待办（priority 中；due 2026-12-22；version 2）\npath: x',
+    '已记录复核 [OL-0011][C] 新待办（priority 中；due 2026-12-22；version 2）',
     42,
   )
   assert.equal(reviewed[0]?.action, 'update')
@@ -277,7 +277,7 @@ test('parseMemoryActivityResult: 事件流 focus / 创建 / 复核 / 转组 / �
   const moved = parseMemoryActivityResult(
     'lemon_open_loops_move',
     { id: 'OL-0011', targetGroup: 'B' },
-    '已转组 [OL-0011][B] 新待办（priority 中；version 3）\npath: x（从 C 到 B）',
+    '已转组 [OL-0011][B] 新待办（priority 中；version 3）（从 C 到 B）',
     43,
   )
   assert.equal(moved[0]?.id, 'OL-0011')

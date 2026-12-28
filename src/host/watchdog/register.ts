@@ -8,14 +8,7 @@ import { WatchdogRemoteService } from './remote.ts'
 import type { WatchdogPluginConfig } from './daemon/scheduler.ts'
 import { isWorkerSpacePath } from '../workspaces.ts'
 import { isWorkspaceEnabledSync, onWorkspaceActivationChange } from '../workspace-activation.ts'
-
-interface WorkspaceEntity {
-  readonly path: string
-}
-
-interface WorkspaceRegistryFace {
-  list(): readonly WorkspaceEntity[]
-}
+import { listWorkspaceSpaces, type WorkspaceRegistryLike } from '../workspace-directory.ts'
 
 /**
  * 注册脚本任务。
@@ -46,13 +39,12 @@ export function registerWatchdog(
 
   const workspaces = (): string[] => {
     try {
-      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryFace | undefined
+      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
       if (registry === undefined) return []
-      return registry
-        .list()
-        .filter((item) => !isWorkerSpacePath(item.path, memoryDir))
-        .filter((item) => isWorkspaceEnabledSync(item.path, memoryDir))
-        .map((item) => item.path)
+      return listWorkspaceSpaces(registry)
+        .filter((space) => !isWorkerSpacePath(space.path, memoryDir))
+        .filter((space) => isWorkspaceEnabledSync(space.path, memoryDir))
+        .map((space) => space.path)
     } catch {
       // 工作区服务还没就绪时先不调度；下一轮检查会重试。
       return []

@@ -427,7 +427,13 @@ export function findWorker(
  * permission 追加 deny。
  */
 export function workerToolRestriction(worker: WorkerDefinition): WorkerToolsSpec | undefined {
-  if (worker.tools.allow !== undefined && worker.tools.allow.length > 0) return { allow: worker.tools.allow }
+  if (worker.tools.allow !== undefined && worker.tools.allow.length > 0) {
+    // 运行通道由 runner 注册在 agent 自己的作用域里，不受 inherited 工具限制；
+    // DSH 0.4 会拒绝 allow 中不属于 inherited 的名字，因此先剔掉这些运行时工具。
+    return {
+      allow: worker.tools.allow.filter((name) => !WORKER_RUNTIME_TOOLS.has(name)),
+    }
+  }
   const deny = new Set<string>()
   for (const name of JOB_ADMIN) deny.add(name)
   for (const name of WORKER_ADMIN) deny.add(name)
@@ -440,6 +446,12 @@ export function workerToolRestriction(worker: WorkerDefinition): WorkerToolsSpec
   for (const name of worker.tools.deny ?? []) deny.add(name)
   return deny.size === 0 ? undefined : { deny: [...deny] }
 }
+
+const WORKER_RUNTIME_TOOLS = new Set([
+  'lemon_work_worker_report',
+  'lemon_work_worker_raise_blocker',
+  'lemon_work_worker_wake',
+])
 
 /**
  * Worker 自己的记忆策略覆盖：read 时说明只读；readwrite 继承插件默认；

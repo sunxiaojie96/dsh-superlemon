@@ -38,6 +38,7 @@ import './worker-trace.test.ts'
 import './desktop-files-client.test.ts'
 import './worker-blocker-tool.test.ts'
 import './workspaces.test.ts'
+import './workspace-directory.test.ts'
 import './skills.test.ts'
 
 import './self-wake.test.ts'

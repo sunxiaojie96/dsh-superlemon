@@ -30,7 +30,6 @@ import {
   memoryRoot,
   nullableStringArg,
   recordOf,
-  relativePath,
   sectionsArg,
   stringArg,
   stringListArg,
@@ -44,7 +43,7 @@ const FOCUS_GROUPS: readonly OpenLoopGroup[] = ['W', 'A', 'C', 'B', 'D']
 const PART_LABEL: Record<ScorePartKey, string> = {
   base: '组底分',
   due: 'due',
-  review: 'next_review',
+  review: 'nextReview',
   priority: '优先级',
   stale: '陈旧',
 }
@@ -141,14 +140,14 @@ function compareDate(a: string | undefined, b: string | undefined): number {
   return a.localeCompare(b)
 }
 
-function viewLine(root: string, view: OpenLoopView): string {
+function viewLine(view: OpenLoopView): string {
   const detail = [
     `priority ${view.priority ?? '—'}`,
     ...(view.due === undefined ? [] : [`due ${view.due}`]),
-    ...(view.nextReview === undefined ? [] : [`next_review ${view.nextReview}`]),
+    ...(view.nextReview === undefined ? [] : [`nextReview ${view.nextReview}`]),
     `version ${view.version}`,
   ].join('；')
-  return `[${view.id}][${view.group}] ${view.title}（${detail}）\npath: ${relativePath(root, view.path)}`
+  return `[${view.id}][${view.group}] ${view.title}（${detail}）`
 }
 
 function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -162,13 +161,14 @@ function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<
     const today = todayIso()
     const items = (await new OpenLoopsStore(root).list()).items
 
-    const scored = items
+    const eligible = items
       .filter((item) => groups.includes(item.group))
       .map((item) => ({
         item,
         score: scoreLoop(item, today),
         parts: scoreParts(item, today),
       }))
+    const qualified = eligible
       .filter((entry) => entry.score >= threshold)
       .sort(
         (left, right) =>
@@ -178,18 +178,20 @@ function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<
           right.item.updateTime.localeCompare(left.item.updateTime) ||
           left.item.id.localeCompare(right.item.id),
       )
-      .slice(0, limit)
+    const scored = qualified.slice(0, limit)
+    const belowThreshold = eligible.length - qualified.length
+    const notShown = qualified.length - scored.length
 
     const lines: string[] = []
     if (scored.length === 0) {
-      lines.push(`没有达到阈值 ${threshold} 的未决条目。`)
+      lines.push(`没有达到阈值 ${threshold} 的未决条目（参与评分 ${eligible.length} 条，低于阈值 ${belowThreshold} 条）。`)
     } else {
-      lines.push(`最该看（${scored.length} 条，阈值 ${threshold}）：`)
+      lines.push(`最该看（显示 ${scored.length} 条，共 ${qualified.length} 条达标，阈值 ${threshold}）：`)
       for (const { item, score, parts } of scored) {
         lines.push(
           `- [${item.id}][${item.group}] ${item.title}（score ${score}；priority ${item.priority ?? '—'}` +
             `${item.due === undefined ? '' : `；due ${item.due}`}` +
-            `${item.nextReview === undefined ? '' : `；next_review ${item.nextReview}`}）`,
+            `${item.nextReview === undefined ? '' : `；nextReview ${item.nextReview}`}）`,
         )
         if (item.preview) lines.push(`  ${item.preview}`)
         if (parts.length > 0) {
@@ -197,6 +199,11 @@ function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<
         }
       }
     }
+    lines.push(
+      '',
+      `评分范围：参与 ${eligible.length} 条，达标 ${qualified.length} 条，低于阈值 ${belowThreshold} 条` +
+        `${notShown > 0 ? `；另有 ${notShown} 条达标但未在当前列表显示（limit ${limit}）` : ''}。`,
+    )
 
     if (includeN) {
       const n = items
@@ -212,7 +219,7 @@ function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<
         lines.push('', `长期关注（N，${n.length} 条）：`)
         for (const item of n) {
           lines.push(
-            `- [${item.id}] ${item.title}（${item.nextReview === undefined ? '无 next_review' : `next_review ${item.nextReview}`}）`,
+            `- [${item.id}] ${item.title}（${item.nextReview === undefined ? '无 nextReview' : `nextReview ${item.nextReview}`}）`,
           )
           if (item.preview) lines.push(`  ${item.preview}`)
         }
@@ -232,7 +239,7 @@ function focus(args: Record<string, unknown>, exec: DshToolRunContext): Promise<
       if (s.length > 0) {
         lines.push('', `已搁置（S，${s.length} 条）：`)
         for (const item of s) {
-          lines.push(`- [${item.id}] ${item.title}${item.nextReview === undefined ? '' : `（next_review ${item.nextReview}）`}`)
+          lines.push(`- [${item.id}] ${item.title}${item.nextReview === undefined ? '' : `（nextReview ${item.nextReview}）`}`)
         }
       }
     }
@@ -249,13 +256,13 @@ async function create(args: Record<string, unknown>, exec: DshToolRunContext): P
     group,
     ...createPayload(args),
   })
-  return `已创建 ${viewLine(root, view)}`
+  return `已创建 ${viewLine(view)}`
 }
 
 async function update(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
   const root = await memoryRoot(exec)
   const view = await new OpenLoopsStore(root).update(updatePatch(args))
-  return `已更新 ${viewLine(root, view)}`
+  return `已更新 ${viewLine(view)}`
 }
 
 async function review(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -270,7 +277,7 @@ async function review(args: Record<string, unknown>, exec: DshToolRunContext): P
     note,
     ...(nextReview === undefined ? {} : { nextReview }),
   })
-  return `已记录复核 ${viewLine(root, view)}`
+  return `已记录复核 ${viewLine(view)}`
 }
 
 async function move(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -286,7 +293,7 @@ async function move(args: Record<string, unknown>, exec: DshToolRunContext): Pro
     targetGroup,
     create: createPayload(args),
   })
-  return `已转组 ${viewLine(root, view)}（从 ${source.group} 到 ${targetGroup}）`
+  return `已转组 ${viewLine(view)}（从 ${source.group} 到 ${targetGroup}）`
 }
 
 async function remove(args: Record<string, unknown>, exec: DshToolRunContext): Promise<string> {
@@ -337,13 +344,13 @@ async function close(args: Record<string, unknown>, exec: DshToolRunContext): Pr
 const groupProperty = {
   type: 'string',
   enum: [...GROUPS],
-  description: `组：${GROUP_HELP}。`,
+  description: `组：${GROUP_HELP}。按所选的组补齐条件必填字段：priority（除 N 组外）、nextReview（A 组）、reporter（W 组）；有 due 时还要 dueReason。`,
 } satisfies Record<string, unknown>
 
 const priorityProperty = {
   type: 'string',
   enum: [...PRIORITIES],
-  description: 'N 组不写；其它组必填。',
+  description: '条件必填：N 组不写；其它组必须传。',
 } satisfies Record<string, unknown>
 
 const focusParameters = {
@@ -364,6 +371,7 @@ const focusParameters = {
 
 const createParameters = {
   type: 'object',
+  description: '条件必填（不在顶层 required 中，必须按 group 补齐）：priority 除 N 组外必传；A 组还要 nextReview；W 组还要 reporter；传 due 时必须同时传 dueReason。',
   properties: {
     group: groupProperty,
     title: { type: 'string' },
@@ -371,9 +379,9 @@ const createParameters = {
     tags: { type: 'array', items: { type: 'string' }, description: '2-5 个标签。' },
     priority: priorityProperty,
     due: { type: 'string', description: 'YYYY-MM-DD；N 组不允许；有 due 时必须同时给 dueReason。' },
-    dueReason: { type: 'string', description: '有 due 时必填。' },
-    nextReview: { type: 'string', description: 'YYYY-MM-DD；A 组必填。' },
-    reporter: { type: 'string', description: 'W 组必填。' },
+    dueReason: { type: 'string', description: '条件必填：有 due 时必须同时传；没有 due 时不能写。' },
+    nextReview: { type: 'string', description: 'YYYY-MM-DD；条件必填：A 组必须传。' },
+    reporter: { type: 'string', description: '条件必填：W 组必须传。' },
     sections: SECTIONS_SCHEMA,
   },
   required: ['group', 'title', 'summary', 'tags', 'sections'],
@@ -414,6 +422,7 @@ const reviewParameters = {
 
 const moveParameters = {
   type: 'object',
+  description: '条件必填（不在顶层 required 中，必须按 targetGroup 补齐）：priority 除 N 组外必传；A 组还要 nextReview；W 组还要 reporter；传 due 时必须同时传 dueReason。',
   properties: {
     id: { type: 'string' },
     version: { type: 'string' },
@@ -422,10 +431,10 @@ const moveParameters = {
     summary: { type: 'string' },
     tags: { type: 'array', items: { type: 'string' } },
     priority: priorityProperty,
-    due: { type: 'string' },
-    dueReason: { type: 'string' },
-    nextReview: { type: 'string' },
-    reporter: { type: 'string' },
+    due: { type: 'string', description: 'YYYY-MM-DD；N 组不允许；有 due 时必须同时给 dueReason。' },
+    dueReason: { type: 'string', description: '条件必填：有 due 时必须同时传；没有 due 时不能写。' },
+    nextReview: { type: 'string', description: 'YYYY-MM-DD；条件必填：转到 A 组时必须传。' },
+    reporter: { type: 'string', description: '条件必填：转到 W 组时必须传。' },
     sections: SECTIONS_SCHEMA,
   },
   required: ['id', 'version', 'targetGroup', 'title', 'summary', 'tags', 'sections'],

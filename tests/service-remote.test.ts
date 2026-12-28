@@ -52,6 +52,7 @@ test('LemonMemoryService 标记了全部 Remote 方法', () => {
       'update',
       'updateOpenLoop',
       'updateUserCognition',
+      'workspaceForSession',
       'workspaces',
     ],
   )
@@ -75,6 +76,10 @@ test('lemonMemory Remote contribution 与宿主方法对齐', () => {
   const workspaces = byMethod.get('workspaces')
   assert.ok(workspaces)
   assert.deepEqual(workspaces.parameters, [])
+
+  const sessionWorkspace = byMethod.get('workspaceForSession')
+  assert.ok(sessionWorkspace)
+  assert.deepEqual(sessionWorkspace.parameters.map((parameter) => parameter.name), ['sessionId'])
 
   const tokenDebug = byMethod.get('tokenDebug')
   assert.ok(tokenDebug)

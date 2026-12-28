@@ -316,7 +316,7 @@ export function apply(ctx: Context): void {
   // "cannot get property remote.lemonMemory without inject"；这里用动态
   // inject 等命名空间就绪，再拿一个带注入的 child ctx。
   let memoryCtx: Context | undefined
-  ctx.inject(['remote', 'remote.lemonMemory'], (child) => {
+  ctx.inject(['remote', 'remote:lemonMemory'], (child) => {
     memoryCtx = child
     return () => {
       memoryCtx = undefined
@@ -324,7 +324,7 @@ export function apply(ctx: Context): void {
   })
 
   let watchdogCtx: Context | undefined
-  ctx.inject(['remote', 'remote.lemonWatchdog'], (child) => {
+  ctx.inject(['remote', 'remote:lemonWatchdog'], (child) => {
     watchdogCtx = child
     return () => {
       watchdogCtx = undefined
@@ -332,7 +332,7 @@ export function apply(ctx: Context): void {
   })
 
   let workerCtx: Context | undefined
-  ctx.inject(['remote', 'remote.lemonWorker'], (child) => {
+  ctx.inject(['remote', 'remote:lemonWorker'], (child) => {
     workerCtx = child
     return () => {
       workerCtx = undefined
@@ -341,7 +341,7 @@ export function apply(ctx: Context): void {
 
   // 宿主桌面文件能力：没有安装/启用打开文件能力时不调用，按钮自动隐藏。
   let desktopCtx: Context | undefined
-  ctx.inject(['remote', 'remote.desktopFiles'], (child) => {
+  ctx.inject(['remote', 'remote:desktopFiles'], (child) => {
     desktopCtx = child
     return () => {
       desktopCtx = undefined
@@ -360,7 +360,7 @@ export function apply(ctx: Context): void {
   const modelCatalog = createDshModelCatalogClient(() => memory.modelCatalog())
   // 设置里的 showTokenDebug 决定聊天入口是否注册；先读一次。
   // 之后设置页的读取/保存都会通过 client 同步到 visibility store。
-  ctx.inject(['remote.lemonMemory'], () => {
+  ctx.inject(['remote:lemonMemory'], () => {
     void memory.getSettings().catch(() => {})
   })
   // 运行状态点击：打开 Super柠檬主面板，并切到对应 tab。
@@ -375,8 +375,8 @@ export function apply(ctx: Context): void {
     }
   })
 
-  // 当前会话所属工作区：点击对话里的记忆条目时，先按会话 cwd 匹配记忆库工作区，
-  // 避免面板停留在另一个工作区而找不到目标。
+  // 当前会话所属工作区：点击对话里的记忆条目时，先问宿主该会话归属哪个工作区目录；
+  // cwd 只作为旧宿主或会话没有归属时的回退，避免面板切错工作区。
   let sessions: SessionsServiceLike | undefined
   const dynamicCtx = ctx as unknown as DynamicInjectContext
   dynamicCtx.inject(['sessions'], (child) => {
@@ -402,6 +402,16 @@ export function apply(ctx: Context): void {
   const resolveWorkspaceForSession = async (
     sessionId: string,
   ): Promise<{ id: string; title?: string } | undefined> => {
+    try {
+      const resolved = await memory.workspaceForSession(sessionId)
+      if (resolved.status === 'resolved' && resolved.workspace !== null) {
+        return { id: resolved.workspace.id, title: resolved.workspace.title }
+      }
+      // 会话有工作区归属但主目录不可用：不能退回 cwd 猜一个可能不同的空间。
+      if (resolved.status === 'unavailable') return undefined
+    } catch {
+      // 旧宿主没有这个远程方法时继续用 cwd 匹配。
+    }
     const cwd = sessionCwd(sessionId)
     if (cwd === undefined) return undefined
     const wanted = normalizeWorkspaceRoot(cwd)

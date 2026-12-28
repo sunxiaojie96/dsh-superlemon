@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { exists } from '../src/host/file-base/core.ts'
 import { OPEN_LOOP_TOOLS } from '../src/host/agent/open-loops-tools.ts'
+import { MEMORY_TOOLS } from '../src/host/agent/tools.ts'
 import type { DshToolDefinition, DshToolRunContext } from '../src/host/agent/contracts.ts'
 import { OpenLoopsStore } from '../src/host/memory/open-loops.ts'
 import { todayIso } from '../src/shared/open-loops-scoring.ts'
@@ -17,7 +18,7 @@ async function tempProject(): Promise<string> {
 }
 
 function tool(name: string): DshToolDefinition {
-  const found = OPEN_LOOP_TOOLS.find((item) => item.name === name)
+  const found = [...OPEN_LOOP_TOOLS, ...MEMORY_TOOLS].find((item) => item.name === name)
   assert.ok(found, `缺少工具 ${name}`)
   return found
 }
@@ -78,6 +79,7 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
       exec,
     )
     assert.match(created, /\[OL-0001\]\[C\]/)
+    assert.doesNotMatch(created, /path:|\.lemon|\.md\b/)
 
     const focused = await run(
       'lemon_open_loops_focus',
@@ -86,6 +88,43 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
     )
     assert.match(focused, /\[OL-0001\]\[C\]/)
     assert.match(focused, /score [1-9]/)
+    assert.match(focused, /nextReview /)
+    assert.doesNotMatch(focused, /next_review/)
+    assert.match(
+      focused,
+      /评分范围：参与 1 条，达标 1 条，低于阈值 0 条。$/m,
+    )
+
+    const secondCreated = await run(
+      'lemon_open_loops_create',
+      {
+        group: 'C',
+        title: '优先处理的事',
+        summary: '第二条 C 组条目。',
+        tags: ['测试', 'open-loops'],
+        priority: '中',
+        nextReview: today,
+        sections: cSections,
+      },
+      exec,
+    )
+    assert.doesNotMatch(secondCreated, /path:|\.lemon|\.md\b/)
+
+    const below = await run(
+      'lemon_open_loops_focus',
+      { groups: ['C'], includeN: false, threshold: 200 },
+      exec,
+    )
+    assert.match(below, /没有达到阈值 200 的未决条目（参与评分 2 条，低于阈值 2 条）。/)
+    assert.match(below, /评分范围：参与 2 条，达标 0 条，低于阈值 2 条。/)
+
+    const limited = await run(
+      'lemon_open_loops_focus',
+      { groups: ['C'], includeN: false, limit: 1 },
+      exec,
+    )
+    assert.match(limited, /最该看（显示 1 条，共 2 条达标，阈值 25）：/)
+    assert.match(limited, /另有 1 条达标但未在当前列表显示（limit 1）/)
 
     const store = new OpenLoopsStore(project + '/.lemon/memory')
     const before = await store.get('OL-0001')
@@ -100,6 +139,7 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
       exec,
     )
     assert.match(updated, /已更新/)
+    assert.doesNotMatch(updated, /path:|\.lemon|\.md\b/)
     const afterUpdate = await store.get('OL-0001')
     assert.equal(afterUpdate.summary, '更新后的摘要。')
 
@@ -118,7 +158,7 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
     )
 
     const reviewNext = addDays(today, 1)
-    await run(
+    const reviewed = await run(
       'lemon_open_loops_review',
       {
         id: 'OL-0001',
@@ -128,6 +168,8 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
       },
       exec,
     )
+    assert.match(reviewed, new RegExp(`nextReview ${reviewNext}`))
+    assert.doesNotMatch(reviewed, /next_review|path:|\.lemon|\.md\b/)
     const afterReview = await store.get('OL-0001')
     assert.equal(afterReview.nextReview, reviewNext)
     assert.match(afterReview.sections['变动记录'] ?? '', /复核一次/)
@@ -151,9 +193,17 @@ test('open-loops 工具能创建、聚焦、更新、复核和转组', async () 
       exec,
     )
     assert.match(moved, /\[A\]/)
+    assert.doesNotMatch(moved, /path:|\.lemon|\.md\b/)
     assert.equal(await exists(afterReview.path), false)
     const afterMove = await store.get('OL-0001')
     assert.equal(afterMove.group, 'A')
+
+    const retrieved = await run('lemon_memory_get', { id: 'OL-0001' }, exec)
+    assert.match(retrieved, /priority: 高|priority 高/)
+    assert.match(retrieved, new RegExp(`due:\\s*${due}`))
+    assert.match(retrieved, new RegExp(`nextReview:\\s*${reviewNext}`))
+    assert.match(retrieved, /dueReason:\s*测试截止。/)
+    assert.doesNotMatch(retrieved, /next_review|path:|\.lemon|\.md\b/)
   } finally {
     await rm(project, { recursive: true, force: true })
   }
@@ -188,6 +238,7 @@ test('open-loops 工具能 remove 和 close，close 会先写日记录', async (
       exec,
     )
     assert.match(removed, /没有写记录/)
+    assert.doesNotMatch(removed, /path:|\.lemon|\.md\b/)
     assert.equal(await exists(beforeRemove.path), false)
 
     const created = await run(
@@ -218,6 +269,7 @@ test('open-loops 工具能 remove 和 close，close 会先写日记录', async (
       exec,
     )
     assert.match(closed, /已关闭/)
+    assert.doesNotMatch(closed, /path:|\.lemon|\.md\b/)
     assert.equal(await exists(beforeClose.path), false)
 
     const recordPath = join(

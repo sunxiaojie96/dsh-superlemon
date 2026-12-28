@@ -12,6 +12,10 @@ import type { DshAgent } from './contracts.ts'
 import { DEFAULT_MEMORY_DIR } from '../memory/layout.ts'
 import { getWorkspaceActivationSync, canonicalWorkspacePath, onWorkspaceActivationChange } from '../workspace-activation.ts'
 import { isWorkspaceEnabledForAgent, workspacePathForAgent } from './workspace.ts'
+import {
+  workspaceRegistryFromContext,
+  type WorkspaceRegistryLike,
+} from '../workspace-directory.ts'
 
 /** 本插件注册给模型的所有工具前缀。 */
 export const LEMON_TOOL_PREFIXES = ['lemon_memory_', 'lemon_open_loops_', 'lemon_work_'] as const
@@ -20,8 +24,12 @@ export function isLemonToolName(name: string): boolean {
   return LEMON_TOOL_PREFIXES.some((prefix) => name.startsWith(prefix))
 }
 
-export function workspaceActivationDenial(agent: DshAgent | undefined, memoryDir: string): string {
-  const workspace = workspacePathForAgent(agent, memoryDir)
+export function workspaceActivationDenial(
+  agent: DshAgent | undefined,
+  memoryDir: string,
+  registry?: WorkspaceRegistryLike,
+): string {
+  const workspace = workspacePathForAgent(agent, memoryDir, registry)
   if (workspace === null) {
     return 'Super Lemon 无法确定当前工作区，工具已停用。请在已启用 Super Lemon 的工作区中打开会话。'
   }
@@ -69,8 +77,9 @@ export function registerWorkspaceToolGate(
     if (tools === undefined) return
     ctx.effect(() => tools.guard((execution) => {
       if (!isLemonToolName(execution.name)) return undefined
-      if (isWorkspaceEnabledForAgent(execution.agent, memoryDir)) return undefined
-      return workspaceActivationDenial(execution.agent, memoryDir)
+      const registry = workspaceRegistryFromContext(ctx)
+      if (isWorkspaceEnabledForAgent(execution.agent, memoryDir, registry)) return undefined
+      return workspaceActivationDenial(execution.agent, memoryDir, registry)
     }))
   } catch (error) {
     ctx.logger?.warn?.('dsh-superlemon: 无法安装工作区工具守卫', error)
@@ -98,7 +107,7 @@ export function registerWorkspaceToolGate(
     }
 
     const sync = (agent: RestrictableAgent): void => {
-      if (isWorkspaceEnabledForAgent(agent, memoryDir)) {
+      if (isWorkspaceEnabledForAgent(agent, memoryDir, workspaceRegistryFromContext(ctx))) {
         disposeRestriction(agent)
         return
       }

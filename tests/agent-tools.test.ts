@@ -56,6 +56,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
       ),
     )
     assert.match(recorded, /已记录到 2026-01-02 09:30/)
+    assert.doesNotMatch(recorded, /path:|\.lemon|\.md\b/)
     assert.equal(
       await exists(join(project, '.lemon', 'memory', 'records', '202601', '2026-01-02.md')),
       true,
@@ -96,6 +97,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
       ),
     )
     assert.match(createdKnowledge, /\[K1\]/)
+    assert.doesNotMatch(createdKnowledge, /path:|\.lemon|\.md\b/)
 
     const multiKnowledge = String(
       await tool('lemon_memory_search').execute(
@@ -124,6 +126,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
     )
     assert.match(updated, /测试知识（改）/)
     assert.match(updated, /新 version/)
+    assert.doesNotMatch(updated, /path:|\.lemon|\.md\b/)
 
     const createdExperience = String(
       await tool('lemon_memory_create').execute(
@@ -143,6 +146,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
       ),
     )
     assert.match(createdExperience, /\[E1\]/)
+    assert.doesNotMatch(createdExperience, /path:|\.lemon|\.md\b/)
     const experienceDetail = String(await tool('lemon_memory_get').execute({ id: 'E1' }, exec))
     assert.match(experienceDetail, /## 经验/)
     assert.match(experienceDetail, /status: active/)
@@ -165,6 +169,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
       ),
     )
     assert.match(createdUser, /\[U1\]/)
+    assert.doesNotMatch(createdUser, /path:|\.lemon|\.md\b/)
     const multiUser = String(
       await tool('lemon_memory_search').execute(
         { module: 'user', query: '规则 测试' },
@@ -197,6 +202,7 @@ test('agent 工具能记录、搜索、创建、读取和修改记忆', async ()
         ),
       )
       assert.match(updatedSources, /新 version/)
+      assert.doesNotMatch(updatedSources, /path:|\.lemon|\.md\b/)
       const detail = String(await tool('lemon_memory_get').execute({ id }, exec))
       assert.match(detail, /sources: records\/202601\/2026-01-03\.md/)
     }
@@ -510,6 +516,30 @@ test('agent 工具能列出各模块全部摘要并分页', async () => {
     assert.ok(records.indexOf('[2026-01-03]') < records.indexOf('[2026-01-02]'))
     assert.match(records, /entryCount: 2/)
 
+    const allDefaults = String(
+      await tool('lemon_memory_list').execute({}, exec),
+    )
+    assert.match(
+      allDefaults,
+      /^全部记忆（knowledge\/experience\/user\/records 的未过期视图，共 5 条，显示第 1–5 条，已到末尾）：/,
+    )
+    assert.ok(allDefaults.indexOf('[knowledge][K1]') < allDefaults.indexOf('[experience][E1]'))
+    assert.ok(allDefaults.indexOf('[experience][E1]') < allDefaults.indexOf('[user][U2]'))
+    assert.ok(allDefaults.indexOf('[user][U2]') < allDefaults.indexOf('[records][2026-01-03]'))
+    assert.ok(allDefaults.indexOf('[records][2026-01-03]') < allDefaults.indexOf('[records][2026-01-02]'))
+    assert.match(allDefaults, /\[knowledge\]\[K1\] 第一条知识/)
+    assert.match(allDefaults, /\[experience\]\[E1\] 第一条经验/)
+    assert.match(allDefaults, /\[user\]\[U2\] 用户行为观察/)
+    assert.doesNotMatch(allDefaults, /\[K2\]|\[U1\]/)
+
+    const allPage = String(
+      await tool('lemon_memory_list').execute({ limit: 2, offset: 1 }, exec),
+    )
+    assert.match(allPage, /共 5 条，显示第 2–3 条，还有 2 条，下一页 offset=3/)
+    assert.match(allPage, /\[experience\]\[E1\] 第一条经验/)
+    assert.match(allPage, /\[user\]\[U2\] 用户行为观察/)
+    assert.doesNotMatch(allPage, /\[K1\]|\[2026-01-03\]/)
+
     const recordsWithAllStatus = String(
       await tool('lemon_memory_list').execute({ module: 'records', status: 'all', limit: 30 }, exec),
     )
@@ -528,6 +558,14 @@ test('agent 工具能列出各模块全部摘要并分页', async () => {
     await assert.rejects(
       tool('lemon_memory_list').execute({ module: 'knowledge', status: 'active' }, exec),
       /status 只能是 items\/expired\/all/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ status: 'items' }, exec),
+      /status 必须与 module 一起使用/,
+    )
+    await assert.rejects(
+      tool('lemon_memory_list').execute({ from: '2026-01-01' }, exec),
+      /from\/to 只适用于 records/,
     )
     await assert.rejects(
       tool('lemon_memory_list').execute({ module: 'open_loops' }, exec),
@@ -597,6 +635,7 @@ test('agent 工具能废弃和删除知识与经验', async () => {
       ),
     )
     assert.match(expired, /已废弃 \[K1\]/)
+    assert.doesNotMatch(expired, /path:|\.lemon|\.md\b/)
     const k1After = String(await tool('lemon_memory_get').execute({ id: 'K1' }, exec))
     assert.match(k1After, /status: expired/)
     assert.match(k1After, /移入 Expired，原因：接口下线/)
@@ -623,6 +662,7 @@ test('agent 工具能废弃和删除知识与经验', async () => {
       await tool('lemon_memory_remove').execute({ id: 'E1', version: e1Version }, exec),
     )
     assert.match(removed, /已删除 \[E1\]/)
+    assert.doesNotMatch(removed, /path:|\.lemon|\.md\b/)
     await assert.rejects(tool('lemon_memory_get').execute({ id: 'E1' }, exec))
 
     await tool('lemon_memory_create').execute(
@@ -659,6 +699,7 @@ test('agent 工具能废弃和删除知识与经验', async () => {
       ),
     )
     assert.match(uRemoved, /已删除 \[U1\]/)
+    assert.doesNotMatch(uRemoved, /path:|\.lemon|\.md\b/)
     await assert.rejects(tool('lemon_memory_get').execute({ id: 'U1' }, exec))
   } finally {
     await rm(project, { recursive: true, force: true })

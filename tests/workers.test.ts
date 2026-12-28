@@ -265,6 +265,41 @@ test('tools.allow 覆盖默认工具策略；memory=off 把读取也一起挡掉
     const updated = loadWorkspaceWorkers(ws)[0]
     assert.ok(updated !== undefined)
     assert.deepEqual(workerToolRestriction(updated), { allow: ['read', 'bash'] })
+
+    // 运行时自带的汇报/卡点/唤醒工具不是 inherited 工具，不能交给 DSH 的 allow
+    // 校验；它们由 runner 注册在 agent 自己的作用域，始终可见。全局交付物工具保留。
+    writeFileSync(
+      join(worker.directory, 'worker.yml'),
+      [
+        'enabled: true',
+        'memory: read',
+        'system_prompt_file: Worker.md',
+        'task_file: task.md',
+        'tools:',
+        '  allow: [read, lemon_work_worker_deliverables, lemon_work_worker_report, lemon_work_worker_raise_blocker, lemon_work_worker_wake]',
+        '',
+      ].join('\n'),
+    )
+    const mixed = loadWorkspaceWorkers(ws)[0]
+    assert.ok(mixed !== undefined)
+    assert.deepEqual(workerToolRestriction(mixed), {
+      allow: ['read', 'lemon_work_worker_deliverables'],
+    })
+
+    writeFileSync(
+      join(worker.directory, 'worker.yml'),
+      [
+        'enabled: true',
+        'system_prompt_file: Worker.md',
+        'task_file: task.md',
+        'tools:',
+        '  allow: [lemon_work_worker_report, lemon_work_worker_wake]',
+        '',
+      ].join('\n'),
+    )
+    const runtimeOnly = loadWorkspaceWorkers(ws)[0]
+    assert.ok(runtimeOnly !== undefined)
+    assert.deepEqual(workerToolRestriction(runtimeOnly), { allow: [] })
   } finally {
     rmSync(ws, { recursive: true, force: true })
   }
@@ -435,6 +470,46 @@ test('坏的 cron 与缺失 task.md 会进入 check 报告并在 worker_list 中
     assert.match(output, /定义：.*task\.md/)
   } finally {
     rmSync(ws, { recursive: true, force: true })
+  }
+})
+
+test('lemon_work_worker_list 空列表和按工作区筛选时都返回调度状态与独立诊断', async () => {
+  const first = workspace()
+  const second = workspace()
+  try {
+    const emptyService = serviceFor(second)
+    const emptyList = workerTools(emptyService).find((tool) => tool.name === 'lemon_work_worker_list')
+    assert.ok(emptyList !== undefined)
+    const empty = String(await emptyList.execute({}, {} as never))
+    assert.match(empty, /Worker 调度：已启用/)
+    assert.match(empty, /共 0 个 Worker · 运行中 0 · 未发现问题/)
+    assert.match(empty, /还没有配置任何 Worker。先建一个：<工作区>\/\.lemon\/workers\/<名字>\/worker\.yml。/)
+    assert.match(empty, /已在 DSH 中登记并在 Super Lemon 中启用、目录仍然存在/)
+
+    const service = new WorkerService({} as Context, {
+      workspaces: () => [first, second],
+      memoryDir: '.lemon',
+      config: CONFIG,
+    })
+    service.create({ name: 'broken', workspace: first })
+    const worker = loadWorkspaceWorkers(first)[0]
+    assert.ok(worker !== undefined)
+    writeFileSync(join(worker.directory, 'worker.yml'), 'schedule: "61 * * * *"\ntask_file: task.md\n')
+    const list = workerTools(service).find((tool) => tool.name === 'lemon_work_worker_list')
+    assert.ok(list !== undefined)
+
+    const scoped = String(await list.execute({ workspace: second }, {} as never))
+    assert.match(scoped, /Worker 调度：已启用/)
+    assert.match(scoped, /共 0 个 Worker · 运行中 0 · 未发现问题/)
+    assert.match(scoped, new RegExp(`工作区 ${second.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} 下还没有配置任何 Worker`))
+    assert.doesNotMatch(scoped, /\bbroken\b|需要处理的问题/)
+
+    const global = String(await list.execute({}, {} as never))
+    assert.match(global, /共 1 个 Worker · 运行中 0 · 1 个有问题/)
+    assert.match(global, /需要处理的问题：/)
+  } finally {
+    rmSync(first, { recursive: true, force: true })
+    rmSync(second, { recursive: true, force: true })
   }
 })
 

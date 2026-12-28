@@ -1,8 +1,8 @@
 /**
  * 读取宿主模型目录，供设置页抽词模型和 Worker 编辑器复用模型选择。
  *
- * 数据由 dsh-superlemon 宿主侧用 DSH 0.3 的 `llm` 服务构建，再通过
- * `lemonMemory` Remote 返回；不再依赖已被 DSH 0.3 移除的
+ * 数据由 dsh-superlemon 宿主侧用宿主的 `llm` 服务构建，再通过
+ * `lemonMemory` Remote 返回；不依赖 DSH 0.3 起已移除的
  * `session/modelCatalog`，也不引入 session-controller 依赖。
  */
 

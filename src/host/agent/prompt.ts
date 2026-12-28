@@ -10,6 +10,7 @@ import type { DshAgentServices } from './contracts.ts'
 import { DEFAULT_MEMORY_DIR } from '../memory/layout.ts'
 import type { MemoryToolMode } from '../../shared/settings.ts'
 import { isMemoryActiveForAgent } from './workspace.ts'
+import { workspaceRegistryFromContext } from '../workspace-directory.ts'
 import { isLemonWorker, lemonWorkerMemoryMode } from '../worker/marker.ts'
 import { MEMORY_POLICY, MEMORY_READ_POLICY } from '../prompts.ts'
 
@@ -49,7 +50,8 @@ export function registerMemoryPrompt(
         order: MEMORY_PROMPT_ORDER,
         text: (context) => {
           // 未启用（或已停用）的工作区不向模型说明插件能力；无 agent 的诊断拼装保留原文。
-          if (context.agent !== undefined && !isMemoryActiveForAgent(context.agent, memoryDir)) return ''
+          if (context.agent !== undefined
+            && !isMemoryActiveForAgent(context.agent, memoryDir, workspaceRegistryFromContext(ctx))) return ''
           return memoryPolicyForAgent(context.agent, mode)
         },
       }),

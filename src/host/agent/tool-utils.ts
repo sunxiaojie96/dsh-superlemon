@@ -128,7 +128,7 @@ export function relativePath(root: string, path: string): string {
 }
 
 export async function memoryRoot(exec: DshToolRunContext): Promise<string> {
-  const root = await memoryRootForAgent(exec.agent, exec.memoryDir)
+  const root = await memoryRootForAgent(exec.agent, exec.memoryDir, exec.workspaceRegistry)
   if (root === null) {
     throw new Error('MEMORY_NOT_FOUND: 当前 workspace 没有可用的记忆库')
   }

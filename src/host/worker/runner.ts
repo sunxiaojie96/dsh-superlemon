@@ -77,7 +77,7 @@ export interface WorkerRunOutcome {
 }
 
 interface WorkerSession extends TraceSource {
-  append?(type: string, data: unknown): void
+  append(type: string, data: unknown): void
   readonly header?: { id?: string }
 }
 
@@ -139,7 +139,8 @@ interface PromptContextFace {
 }
 
 interface WorkspaceEntityFace {
-  path: string
+  readonly id: string
+  readonly path?: string
   attachSession(sessionId: string): Promise<void> | void
 }
 
@@ -341,7 +342,7 @@ export async function runWorker(
     markLemonWorker(agent, worker.name, worker.memoryMode, worker.workspace)
     applySessionTitle(ctx, agent, worker)
 
-    applyPermission(ctx, agent, worker)
+    applyPermission(agent, worker)
     applyApproval(agent.session)
 
     // 先把空会话的 header 物化并挂到工作区，再开始第一轮。
@@ -570,24 +571,15 @@ function hasTurnEnded(session: WorkerSession, fromSeq: number): boolean {
  * 把 Worker 的 permission 施加到会话上。它只约束走 ctx.fs 的文件工具和 shell（autonomous
  * 空间的 writable root 就是这个空间）；插件自定义工具在宿主进程里跑，不受这条边界影响。
  */
-function applyPermission(ctx: Context, agent: WorkerAgent, worker: WorkerDefinition): void {
-  try {
-    const presets = ctx.get('permissionPresets') as {
-      set(session: unknown, permission: string): void
-    } | undefined
-    presets?.set(agent.session, worker.permission)
-  } catch {
-    // 宿主没有权限预设服务时保持默认权限。
-  }
+function applyPermission(agent: WorkerAgent, worker: WorkerDefinition): void {
+  // 直接写会话事件，不依赖可被用户删改的权限预设名；read-only 不是内置预设，
+  // 吞掉预设服务抛出的错误还会让无人值守 Worker 沿用宿主的默认权限。
+  agent.session.append('sandbox/mode', { mode: worker.permission })
 }
 
 function applyApproval(session: WorkerSession): void {
   // 无人值守：审批一律拒绝，避免工具等待一个不会出现的回答者。
-  try {
-    session.append?.('approval/policy', { policy: 'never' })
-  } catch {
-    // 宿主没有审批服务时忽略。
-  }
+  session.append('approval/policy', { policy: 'never' })
 }
 
 function resolveAgentOptions(
@@ -625,8 +617,8 @@ function resolveAgentOptions(
 
 /**
  * 会话归属：
- * - `session_workspace: auto`：挂到 cwd 对应的会话工作区；没有就按名字建一个。
- *   工作区注册表会校验会话 header 的 cwd 必须等于工作区路径，所以只能按 cwd 找/建。
+ * - `session_workspace: auto`：挂到 Worker 空间对应的会话工作区；没有就按名字建一个。
+ *   0.4 按会话 id 建立归属，工作区主目录才是空间身份，会话 cwd 不必等于主目录。
  * - `session_workspace: none`：不挂工作区、origin 标记为 subagent，会话真隐藏；
  *   运行结束后会话 id 记在 Worker 目录的 runs.jsonl 里。
  *
@@ -650,7 +642,7 @@ async function attachSession(
     } catch {
       return
     }
-    // resolveByPath 是异步的（会读持久化记录），不能当同步方法用，否则拿到的是 Promise。
+    // resolveByPath 按规范化后的主目录查找；旧注册表只有 list().path，保留回退。
     const existing = (await registry.resolveByPath?.(canonical))
       ?? registry.list().find((item) => item.path === canonical)
     const title = worker.sessionWorkspaceName !== ''
